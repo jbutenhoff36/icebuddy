@@ -98,7 +98,7 @@ function rangeTxt(){
 }
 async function loadReports(){
   if(live())setRange(range.mode);
-  let q=supabase.from('readings_history').select('id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name')
+  let q=supabase.from('readings_history').select('id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes')
     .gte('observed_at',new Date(range.from).toISOString());
   // "Current" and "Last 7 days" run up to the present, so a report saved after the page loaded still shows.
   if(!live())q=q.lte('observed_at',new Date(range.to).toISOString());
@@ -108,13 +108,24 @@ async function loadReports(){
   histRef=data.length?Math.max(...data.map(r=>Date.parse(r.observed_at))):Math.min(Date.now(),range.to);
   const ref=refT();
   reports=data.map(r=>({id:r.id,lake:r.lake_id,user:r.user_id,lon:r.lon,lat:r.lat,inches:+r.inches,snow:r.snow_inches==null?null:+r.snow_inches,
-    ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
+    ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
 }
 const recency=h=>Math.exp(-h/96);
+/* Trust: how much a report counts toward the lake average, on top of recency.
+   Same numbers as supabase/functions/notify-alerts. */
+const TRUST={hidden:0,confirmed:1.25,flagged:0.25,disputed:0.5,normal:1};
+function trustOf(r){
+  if(r.d>=3&&r.d>r.c)return 'hidden';
+  if(r.c>r.d)return 'confirmed';
+  if(r.flag)return 'flagged';
+  if(r.d>r.c)return 'disputed';
+  return 'normal';}
+const trust=r=>TRUST[trustOf(r)];
+const shown=r=>trust(r)>0||(user&&r.user===user.id);
 function stats(){
   for(const l of lakes.values()){l.n=0;l.avg=null;}
-  const by=new Map();for(const r of reports){(by.get(r.lake)||by.set(r.lake,[]).get(r.lake)).push(r);}
-  for(const [id,rs] of by){const l=lakeInfo(id);let sw=0,s=0;for(const r of rs){const w=recency(r.ageH);sw+=w;s+=w*r.inches;}
+  const by=new Map();for(const r of reports){if(!trust(r))continue;(by.get(r.lake)||by.set(r.lake,[]).get(r.lake)).push(r);}
+  for(const [id,rs] of by){const l=lakeInfo(id);let sw=0,s=0;for(const r of rs){const w=recency(r.ageH)*trust(r);sw+=w;s+=w*r.inches;}
     l.n=rs.length;l.avg=s/sw;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));l.newest=Math.min(...rs.map(r=>r.ageH));}
 }
 stats();
@@ -229,7 +240,7 @@ function draw(){
       const cell=Math.max(3,Math.min(8,Math.round(Math.sqrt((x1-x0)*(y1-y0)/9000))));
       const gw=Math.ceil((x1-x0)/cell),gh=Math.ceil((y1-y0)/cell);
       const R=radiusM/mpp(l.center[1],z);
-      const pts=reports.filter(r=>r.lake===l.id).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,recency(r.ageH)];})
+      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,recency(r.ageH)*trust(r)];})
         .filter(p=>p[0]>x0-3*R&&p[0]<x1+3*R&&p[1]>y0-3*R&&p[1]<y1+3*R);
       off.width=gw;off.height=gh;
       const img=octx.createImageData(gw,gh),d=img.data;
@@ -253,11 +264,13 @@ function draw(){
     ctx.lineWidth=2;ctx.strokeStyle=css('--panel-solid');
     ctx.font='600 10px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
     const ids=new Set(visible.map(l=>l.id));
-    for(const rp of reports){if(!ids.has(rp.lake))continue;
+    for(const rp of reports){if(!ids.has(rp.lake)||!shown(rp))continue;
       const s=map.project([rp.lon,rp.lat]);if(s.x<-20||s.y<-20||s.x>W+20||s.y>H+20)continue;
-      ctx.globalAlpha=pa*(0.45+0.55*recency(rp.ageH));
+      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden';
+      ctx.globalAlpha=pa*(0.45+0.55*recency(rp.ageH))*(weak?0.7:1);
       ctx.beginPath();ctx.arc(s.x,s.y,r+1.5,0,Math.PI*2);ctx.fillStyle='rgba(10,20,28,.45)';ctx.fill();
-      ctx.beginPath();ctx.arc(s.x,s.y,r,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();ctx.stroke();
+      ctx.beginPath();ctx.arc(s.x,s.y,r,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();
+      if(weak){ctx.save();ctx.setLineDash([3,2.5]);ctx.strokeStyle='#f5a524';ctx.stroke();ctx.restore();}else ctx.stroke();
       if(big){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
       pinsOnScreen.push([s.x,s.y,rp]);}
     ctx.globalAlpha=1;
@@ -307,7 +320,7 @@ function lakeRow(l,detail){
     acts.append(rb,nb,fb);d.append(acts);
     const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
     if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,'Reports'));
-      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer reports. Zoom in to see each reading.`));}
+      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));}
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.`));
     li.append(d);
   }
@@ -463,6 +476,18 @@ function showPop(r){popFor=r;pop.replaceChildren();
   const snowTxt=r.snow==null?'snow not given':r.snow?fmt(r.snow)+' in snow on top':'no snow';
   const l=el('div','l',`${label(lakeInfo(r.lake))}\n${iceTxt} · ${snowTxt}\nReported ${ago(r.ageH)} by ${r.by||'an IceBuddy user'}`+(r.note?`\n“${r.note}”`:''));l.style.whiteSpace='pre-line';
   pop.append(x,v,l);
+  const t=trustOf(r),mine=user&&r.user===user.id;
+  const badge={confirmed:`✓ Confirmed by ${r.c} ${r.c===1?'person':'people'}`,
+    flagged:r.flag==='outlier'?'Unconfirmed: far from other recent reports here':'Unconfirmed: one of many reports posted quickly. If you know this is a real survey (a guide or resort, say), vouch for it.',
+    disputed:`${r.d} ${r.d===1?'person says':'people say'} this doesn’t match`,
+    hidden:'Hidden: several people said this doesn’t match'}[t];
+  if(badge){const b=el('div','trust '+t,badge);if(t!=='confirmed'&&t!=='hidden')b.title='Counts for less in the lake average until someone confirms it.';pop.append(b);}
+  if(!mine){const row=el('div','votes');
+    const batch=t==='flagged'&&r.flag==='burst';
+    for(const [kind,txt] of batch?[['confirm','Vouch for this batch'],['dispute','Looks fake']]:[['confirm','I saw this too'],['dispute','Doesn’t match']]){
+      const b=el('button','btn sm',txt);b.setAttribute('aria-pressed',String(myVotes.get(r.id)===kind));
+      b.onclick=()=>needUser('Sign in to confirm reports',()=>vote(r,kind,batch));row.append(b);}
+    pop.append(row);}
   if(r.photo){const url=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;
     const a=el('a','pphoto');a.href=url;a.target='_blank';a.rel='noopener';const im=new Image();im.src=url;im.alt='Photo of the ice with this report';im.loading='lazy';a.append(im);pop.append(a);}
   if(user&&r.user===user.id){const d=el('button','btn','Delete my reading');d.style.marginTop='8px';d.onclick=()=>deleteReading(r);pop.append(d);}
@@ -570,11 +595,11 @@ async function loadProfile(){
 supabase.auth.onAuthStateChange((ev,session)=>{
   const was=user?.id;user=session?.user??null;
   setTimeout(async()=>{   // never await Supabase inside this callback
-    if(user&&user.id!==was){await loadProfile();renderAuth();
+    if(user&&user.id!==was){await loadProfile();await loadVotes();renderAuth();
       if($('#authDlg').open)$('#authDlg').close();
       if(!profile.asked_name){$('#nameMsg').textContent='';$('#nameDlg').showModal();return;}
       const f=afterSignIn;afterSignIn=null;f&&f();}
-    if(!user){profile=null;renderAuth();}
+    if(!user){profile=null;myVotes=new Map();renderAuth();}
     if(popFor)showPop(popFor);
   },0);
 });
@@ -683,7 +708,10 @@ async function submitReading(l,lon,lat){
   if(isHist())setRange('now');
   await refresh();selected=l.id;map.setFilter('sel',['==',['get','id'],l.id]);renderList();
   closeReport();
-  toast(`Saved ${fmt(f.inches)} in on ${label(l)}. It now averages ${fmt(lakeInfo(l.id).avg)} in. Thanks!`,4500);
+  const mineNew=reports.find(r=>r.user===user.id&&r.lake===l.id);
+  const why=mineNew?.flag==='outlier'?' It’s quite different from other recent reports here, so it shows as unconfirmed and counts for less until someone else confirms it.'
+    :mineNew?.flag==='burst'?' You’ve added a lot of reports quickly, so this batch shows as unconfirmed until someone else confirms one of them.':'';
+  toast(`Saved ${fmt(f.inches)} in on ${label(l)}. It now averages ${fmt(lakeInfo(l.id).avg)} in. Thanks!`+why,why?8000:4500);
   return true;
 }
 function setAdding(on){adding=on;$('#addBtn').setAttribute('aria-pressed',String(on));document.body.classList.toggle('adding',on);
@@ -724,6 +752,26 @@ map.on('click',async e=>{
   hidePop();
   if(f)selectLake(f.properties.id,false,f.properties);else clearSel();
 });
+
+/* ---------- confirm / dispute ---------- */
+let myVotes=new Map();
+async function loadVotes(){
+  myVotes=new Map();if(!user)return;
+  const {data}=await supabase.from('report_votes').select('reading_id,kind').eq('user_id',user.id);
+  for(const v of data||[])myVotes.set(v.reading_id,v.kind);
+}
+async function vote(r,kind,batch=false){
+  if(r.user===user.id){toast('You can’t confirm your own report.');return;}
+  const had=myVotes.get(r.id),id=r.id;
+  const {error}=had===kind
+    ?await supabase.from('report_votes').delete().eq('reading_id',id).eq('user_id',user.id)
+    :await supabase.from('report_votes').upsert({reading_id:id,user_id:user.id,kind});
+  if(error){toast('Could not save that: '+error.message);return;}
+  if(had===kind)myVotes.delete(id);else myVotes.set(id,kind);
+  await refresh();
+  const nr=reports.find(x=>x.id===id);if(nr&&popFor)showPop(nr);
+  toast(had===kind?'Removed your vote.':kind==='confirm'?(batch?'Thanks for vouching. That batch now counts normally.':'Thanks for confirming.'):'Thanks. If others agree, it will count less or be hidden.');
+}
 
 async function deleteReading(r){
   const {error}=await supabase.from('readings').delete().eq('id',r.id);
@@ -841,7 +889,7 @@ if(linkQ.has('code')||linkQ.has('error_description')){
   history.replaceState(null,'',location.pathname+(linkQ.get('lake')?'?lake='+encodeURIComponent(linkQ.get('lake')):''));
 }
 setRange('now');
-await Promise.all([loadReports(),loadProfile().then(loadAlerts)]);renderAuth();stats();
+await Promise.all([loadReports(),loadProfile().then(loadAlerts),loadVotes()]);renderAuth();stats();
 await mapLoaded;
 await loadGeoms(reported());
 syncStates();renderList();draw();
