@@ -250,3 +250,8 @@ body.adding #rp.peek{display:none}
 #authDlg .or{text-align:center;color:var(--ink-3);font-size:12px;margin:8px 0 0}
 
 #authDlg .fine{font-size:.8rem;margin:.6rem 0 0;opacity:.75}
+/* "Search lakes" shows when the list is folded away, so the search isn't hidden behind the arrow */
+.searchbtn{display:none;align-items:center;gap:6px;white-space:nowrap}
+#panel.collapsed .searchbtn{display:inline-flex}
+#authBtn{white-space:nowrap}
+@media (max-width:640px){#panel.collapsed .p-head .chip{display:none}#panel.collapsed .p-head{gap:6px}.searchbtn{padding-inline:10px}}

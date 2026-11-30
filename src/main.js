@@ -357,6 +357,7 @@ $('#sort').addEventListener('change',renderList);
 function collapse(c,save=true){$('#panel').classList.toggle('collapsed',c);$('#sheetBtn').setAttribute('aria-expanded',String(!c));
   $('#sheetBtn').setAttribute('aria-label',c?'Show lake list':'Hide lake list');$('#sheetBtn').style.transform=c?'rotate(180deg)':'';if(save)store.set('list',c?'closed':'open');}
 $('#sheetBtn').addEventListener('click',()=>collapse(!$('#panel').classList.contains('collapsed')));
+$('#searchBtn').addEventListener('click',()=>{collapse(false);const q=$('#q');q.focus();q.select();});
 function section(btn,box,key,openByDefault=true){
   const set=(open,save=true)=>{box.classList.toggle('closed',!open);btn.setAttribute('aria-expanded',String(open));if(save)store.set(key,open?'open':'closed');};
   btn.addEventListener('click',()=>set(box.classList.contains('closed')));
