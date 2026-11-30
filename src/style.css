@@ -255,3 +255,8 @@ body.adding #rp.peek{display:none}
 #panel.collapsed .searchbtn{display:inline-flex}
 #authBtn{white-space:nowrap}
 @media (max-width:640px){#panel.collapsed .p-head .chip{display:none}#panel.collapsed .p-head{gap:6px}.searchbtn{padding-inline:10px}}
+#authIn details.danger{margin-top:14px;border-top:1px solid var(--line,rgba(0,0,0,.1));padding-top:10px}
+#authIn details.danger summary{cursor:pointer;color:#b3261e;font-size:.9rem}
+#authIn details.danger p{font-size:.88rem;margin:.5rem 0}
+.dangerbtn{background:#b3261e;color:#fff;border-color:#b3261e;margin-top:8px}
+.dangerbtn:disabled{opacity:.5}

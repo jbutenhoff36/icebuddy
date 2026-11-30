@@ -542,6 +542,22 @@ async function saveName(name,msgEl){
   if(error){msgEl&&(msgEl.textContent='Could not save: '+error.message);return false;}
   profile={...(profile||{}),display_name:name||null,asked_name:true};renderAuth();await refresh();return true;
 }
+async function accountAction(action){
+  const {data:{session}}=await supabase.auth.getSession();
+  const r=await fetch(import.meta.env.VITE_SUPABASE_URL+'/functions/v1/account',{method:'POST',
+    headers:{apikey:import.meta.env.VITE_SUPABASE_KEY,Authorization:'Bearer '+session?.access_token,'Content-Type':'application/json'},body:JSON.stringify({action})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong ('+r.status+').');return j;
+}
+$('#acctTestPush').addEventListener('click',async()=>{const m=$('#acctMsg'),b=$('#acctTestPush');b.disabled=true;m.textContent='Sending…';
+  try{let j=await accountAction('test_push');
+    if(!j.phones){m.textContent='Turning on notifications for this phone…';await ensurePush();j=await accountAction('test_push');}
+    m.textContent=j.sent?`Sent to ${j.sent} phone${j.sent>1?'s':''}. It should pop up in a few seconds.`:'This phone isn’t set up for notifications yet. Save an alert on this phone first.';}
+  catch(e){m.textContent=e.message;}finally{b.disabled=false;}});
+$('#delConfirm').addEventListener('input',e=>{$('#delBtn').disabled=e.target.value.trim().toUpperCase()!=='DELETE';});
+$('#delBtn').addEventListener('click',async()=>{const b=$('#delBtn');b.disabled=true;b.textContent='Deleting…';
+  try{await accountAction('delete');await supabase.auth.signOut().catch(()=>{});$('#authDlg').close();$('#delConfirm').value='';
+    await refresh();toast('Your account and reports were deleted.',5000);}
+  catch(e){$('#acctMsg').textContent=e.message;b.disabled=false;}finally{b.textContent='Delete my account';}});
 $('#acctNameSave').addEventListener('click',async()=>{if(await saveName($('#acctName').value,$('#authMsg')))toast('Name saved.');});
 $('#nameSave').addEventListener('click',async()=>{if(await saveName($('#nameInput').value,$('#nameMsg')))$('#nameDlg').close();});
 $('#nameSkip').addEventListener('click',async()=>{await saveName('',null);$('#nameDlg').close();});
