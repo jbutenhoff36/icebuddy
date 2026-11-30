@@ -261,3 +261,8 @@ body.adding #rp.peek{display:none}
 #pop .trust.hidden{background:rgba(220,60,60,.16)}
 #pop .votes{display:flex;gap:6px;margin-top:8px}
 #pop .votes .btn{flex:1;justify-content:center;padding:0 6px;font-size:12px}
+#authIn details.danger{margin-top:14px;border-top:1px solid var(--line,rgba(0,0,0,.1));padding-top:10px}
+#authIn details.danger summary{cursor:pointer;color:#b3261e;font-size:.9rem}
+#authIn details.danger p{font-size:.88rem;margin:.5rem 0}
+.dangerbtn{background:#b3261e;color:#fff;border-color:#b3261e;margin-top:8px}
+.dangerbtn:disabled{opacity:.5}
