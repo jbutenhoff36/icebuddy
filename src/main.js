@@ -21,7 +21,7 @@ const protocol=new Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
 const TILE_URL='pmtiles://'+new URL(BASE+'lakes.pmtiles',location.href).href;
 
 /* ---------- color scale (one scheme everywhere) ---------- */
-const STOPS=[[0,'--ice-0'],[3,'--ice-0'],[5.5,'--ice-1'],[9.5,'--ice-2'],[13,'--ice-3'],[20,'--ice-4']];
+const STOPS=[[0,'--ice-0'],[3,'--ice-0'],[5.5,'--ice-1'],[9.5,'--ice-2'],[13,'--ice-3'],[16.5,'--ice-4'],[20,'--ice-5']];
 let RGB=[];
 const hexRgb=h=>{h=h.replace('#','');return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16));};
 function loadColors(){RGB=STOPS.map(([v,n])=>[v,hexRgb(css(n))]);}
