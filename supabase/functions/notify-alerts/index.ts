@@ -21,10 +21,19 @@ async function config() {
   return cfg;
 }
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const weight = (iso: string) => Math.exp(-(Date.now() - Date.parse(iso)) / 3.6e6 / 96);
-function average(rows: { inches: number; observed_at: string }[]) {
+type Row = { inches: number; observed_at: string; flag: string | null; confirms: number; disputes: number };
+// Same trust weights as the app (src/main.js TRUST).
+function trust(r: Row) {
+  if (r.disputes >= 3 && r.disputes > r.confirms) return 0;
+  if (r.confirms > r.disputes) return 1.25;
+  if (r.flag) return 0.25;
+  if (r.disputes > r.confirms) return 0.5;
+  return 1;
+}
+const weight = (r: Row) => Math.exp(-(Date.now() - Date.parse(r.observed_at)) / 3.6e6 / 96) * trust(r);
+function average(rows: Row[]) {
   let sw = 0, s = 0;
-  for (const r of rows) { const w = weight(r.observed_at); sw += w; s += w * Number(r.inches); }
+  for (const r of rows) { const w = weight(r); sw += w; s += w * Number(r.inches); }
   return sw ? Math.round((s / sw) * 2) / 2 : null;
 }
 // "gte" / "lte" are the stored names; the app shows them as "greater than" / "less than", so compare strictly.
@@ -38,11 +47,11 @@ Deno.serve(async (req) => {
   const { reading_id } = await req.json().catch(() => ({}));
   if (typeof reading_id !== "string") return json(400, { error: "reading_id required" });
 
-  const { data: r } = await db.from("readings").select("id,lake_id,inches,user_id,observed_at").eq("id", reading_id).single();
+  const { data: r } = await db.from("readings").select("id,lake_id,inches,user_id,observed_at,flag").eq("id", reading_id).single();
   if (!r) return json(404, { error: "no such reading" });
   const [{ data: lake }, { data: recent }, { data: alerts }] = await Promise.all([
     db.from("lakes").select("name").eq("id", r.lake_id).single(),
-    db.from("readings").select("id,inches,observed_at").eq("lake_id", r.lake_id).gt("observed_at", new Date(Date.now() - 30 * 864e5).toISOString()),
+    db.from("readings").select("id,inches,observed_at,flag,confirms,disputes").eq("lake_id", r.lake_id).gt("observed_at", new Date(Date.now() - 30 * 864e5).toISOString()),
     db.from("alerts").select("id,user_id,metric,op,inches,last_sent_at").eq("lake_id", r.lake_id).eq("active", true),
   ]);
   const name = lake?.name || "a lake you follow";
@@ -55,7 +64,8 @@ Deno.serve(async (req) => {
     let body = "";
     if (a.metric === "any") {
       const cool = a.last_sent_at && Date.now() - Date.parse(a.last_sent_at) < 6 * 3.6e6;
-      if (cool || !meets(Number(r.inches), a.op, t)) continue;
+      // unconfirmed outliers and batch reports don't trigger "any report" alerts
+      if (cool || r.flag || !meets(Number(r.inches), a.op, t)) continue;
       body = `New report on ${name}: ${fmt(Number(r.inches))} in of ice.`;
     } else {
       // only when the average crosses the line, not on every report while it stays there

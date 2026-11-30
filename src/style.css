@@ -255,3 +255,9 @@ body.adding #rp.peek{display:none}
 #panel.collapsed .searchbtn{display:inline-flex}
 #authBtn{white-space:nowrap}
 @media (max-width:640px){#panel.collapsed .p-head .chip{display:none}#panel.collapsed .p-head{gap:6px}.searchbtn{padding-inline:10px}}
+/* report trust */
+#pop .trust{margin-top:6px;font-size:12px;font-weight:600;line-height:1.35;padding:4px 7px;border-radius:7px;background:rgba(245,165,36,.16);color:var(--ink)}
+#pop .trust.confirmed{background:rgba(34,160,90,.16)}
+#pop .trust.hidden{background:rgba(220,60,60,.16)}
+#pop .votes{display:flex;gap:6px;margin-top:8px}
+#pop .votes .btn{flex:1;justify-content:center;padding:0 6px;font-size:12px}
