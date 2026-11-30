@@ -5,7 +5,7 @@
   --ink:#122430; --ink-2:#4b5f6c; --ink-3:#7c8d98;
   --panel:rgba(250,252,253,.86); --panel-solid:#f7fafb; --rule:rgba(18,36,48,.10); --hover:rgba(31,95,139,.07);
   --accent:#1f5f8b; --accent-ink:#fff; --focus:#2b7bb4; --shadow:0 10px 30px rgba(18,36,48,.14),0 1px 3px rgba(18,36,48,.10);
-  --ice-0:#d23b2e; --ice-1:#ec872a; --ice-2:#e3bd2c; --ice-3:#3e9a5a; --ice-4:#24724c;
+  --ice-0:#d23b2e; --ice-1:#ec872a; --ice-2:#e3bd2c; --ice-3:#3e9a5a; --ice-4:#24724c; --ice-5:#1f4aa8;
   --display:"Bricolage Grotesque","Avenir Next","Segoe UI",system-ui,sans-serif;
   --body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --r:14px;
@@ -131,7 +131,7 @@ button,input,select{font:inherit;color:inherit}
 #zoom button+button{border-top:1px solid var(--rule)}
 #legend{position:absolute;z-index:4;right:max(16px,env(safe-area-inset-right,0px));bottom:16px;padding:12px 14px;width:236px}
 #legend h3{margin:0 0 8px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
-.ramp{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--ice-0) 0%,var(--ice-0) 15%,var(--ice-1) 27%,var(--ice-2) 47%,var(--ice-3) 65%,var(--ice-4) 100%)}
+.ramp{height:10px;border-radius:5px;background:linear-gradient(90deg,var(--ice-0) 0%,var(--ice-0) 15%,var(--ice-1) 27%,var(--ice-2) 47%,var(--ice-3) 65%,var(--ice-4) 82.5%,var(--ice-5) 100%)}
 .ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--ink-2);margin-top:4px;font-variant-numeric:tabular-nums}
 #legend p{margin:8px 0 0;font-size:11px;line-height:1.4;color:var(--ink-2)}
 #attr{position:absolute;z-index:3;right:max(16px,env(safe-area-inset-right,0px));bottom:2px;font-size:10px;color:var(--ink-3)}
