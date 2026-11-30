@@ -68,6 +68,7 @@ let reports=[];
 const DAY=864e5;
 let range={mode:'now',from:0,to:0};   // from/to in ms; to is the end of the last day picked
 const isHist=()=>range.mode!=='now';
+const live=()=>range.mode==='now'||range.mode==='week';
 // In a past range, ages count back from the newest report in it, so the map shades it like it looked that day.
 let histRef=0;
 const refT=()=>isHist()?histRef:Date.now();
@@ -96,9 +97,12 @@ function rangeTxt(){
   return a.toLocaleDateString(undefined,o)+' – '+b.toLocaleDateString(undefined,o);
 }
 async function loadReports(){
-  const {data,error}=await supabase.from('readings_history').select('id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name')
-    .gte('observed_at',new Date(range.from).toISOString()).lte('observed_at',new Date(range.to).toISOString())
-    .order('observed_at',{ascending:false}).range(0,4999);
+  if(live())setRange(range.mode);
+  let q=supabase.from('readings_history').select('id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name')
+    .gte('observed_at',new Date(range.from).toISOString());
+  // "Current" and "Last 7 days" run up to the present, so a report saved after the page loaded still shows.
+  if(!live())q=q.lte('observed_at',new Date(range.to).toISOString());
+  const {data,error}=await q.order('observed_at',{ascending:false}).range(0,4999);
   if(error){console.warn('readings',error);toast('Could not load reports. Showing the map without them.');reports=[];return;}
   if(data.length===5000)toast('That date range has a lot of reports, so only the newest 5,000 are shown. Pick a shorter range to see the rest.',5000);
   histRef=data.length?Math.max(...data.map(r=>Date.parse(r.observed_at))):Math.min(Date.now(),range.to);
