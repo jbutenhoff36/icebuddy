@@ -131,7 +131,14 @@
       <label class="fl">Public name on your reports<span class="row2"><input id="acctName" maxlength="40" placeholder="Not shown (anonymous)"><button class="btn" id="acctNameSave">Save</button></span></label>
       <h3>Your alerts</h3>
       <ul id="acctAlerts" class="alist"></ul>
-      <div class="btns"><button class="btn" id="acctNewAlert">New alert</button><button class="btn" id="signOut">Sign out</button></div>
+      <div class="btns"><button class="btn" id="acctNewAlert">New alert</button><button class="btn" id="acctTestPush">Send a test notification</button></div>
+      <p class="msg" id="acctMsg" role="status"></p>
+      <div class="btns"><button class="btn" id="signOut">Sign out</button></div>
+      <details class="danger"><summary>Delete my account</summary>
+        <p>This permanently deletes your account, every ice report and photo you've posted, and your alerts. It can't be undone.</p>
+        <label class="fl"><span>Type <b>DELETE</b> to confirm</span><input id="delConfirm" autocomplete="off" autocapitalize="characters"></label>
+        <button class="btn dangerbtn" id="delBtn" type="button" disabled>Delete my account</button>
+      </details>
     </div>
   </dialog>
 
