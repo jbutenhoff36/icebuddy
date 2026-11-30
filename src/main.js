@@ -478,14 +478,15 @@ function showPop(r){popFor=r;pop.replaceChildren();
   pop.append(x,v,l);
   const t=trustOf(r),mine=user&&r.user===user.id;
   const badge={confirmed:`✓ Confirmed by ${r.c} ${r.c===1?'person':'people'}`,
-    flagged:r.flag==='outlier'?'Unconfirmed: far from other recent reports here':'Unconfirmed: part of a large batch, awaiting confirmation',
+    flagged:r.flag==='outlier'?'Unconfirmed: far from other recent reports here':'Unconfirmed: one of many reports posted quickly. If you know this is a real survey (a guide or resort, say), vouch for it.',
     disputed:`${r.d} ${r.d===1?'person says':'people say'} this doesn’t match`,
     hidden:'Hidden: several people said this doesn’t match'}[t];
   if(badge){const b=el('div','trust '+t,badge);if(t!=='confirmed'&&t!=='hidden')b.title='Counts for less in the lake average until someone confirms it.';pop.append(b);}
   if(!mine){const row=el('div','votes');
-    for(const [kind,txt] of [['confirm','I saw this too'],['dispute','Doesn’t match']]){
+    const batch=t==='flagged'&&r.flag==='burst';
+    for(const [kind,txt] of batch?[['confirm','Vouch for this batch'],['dispute','Looks fake']]:[['confirm','I saw this too'],['dispute','Doesn’t match']]){
       const b=el('button','btn sm',txt);b.setAttribute('aria-pressed',String(myVotes.get(r.id)===kind));
-      b.onclick=()=>needUser('Sign in to confirm reports',()=>vote(r,kind));row.append(b);}
+      b.onclick=()=>needUser('Sign in to confirm reports',()=>vote(r,kind,batch));row.append(b);}
     pop.append(row);}
   if(r.photo){const url=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;
     const a=el('a','pphoto');a.href=url;a.target='_blank';a.rel='noopener';const im=new Image();im.src=url;im.alt='Photo of the ice with this report';im.loading='lazy';a.append(im);pop.append(a);}
@@ -743,7 +744,7 @@ async function loadVotes(){
   const {data}=await supabase.from('report_votes').select('reading_id,kind').eq('user_id',user.id);
   for(const v of data||[])myVotes.set(v.reading_id,v.kind);
 }
-async function vote(r,kind){
+async function vote(r,kind,batch=false){
   if(r.user===user.id){toast('You can’t confirm your own report.');return;}
   const had=myVotes.get(r.id),id=r.id;
   const {error}=had===kind
@@ -753,7 +754,7 @@ async function vote(r,kind){
   if(had===kind)myVotes.delete(id);else myVotes.set(id,kind);
   await refresh();
   const nr=reports.find(x=>x.id===id);if(nr&&popFor)showPop(nr);
-  toast(had===kind?'Removed your vote.':kind==='confirm'?'Thanks for confirming.':'Thanks. If others agree, it will count less or be hidden.');
+  toast(had===kind?'Removed your vote.':kind==='confirm'?(batch?'Thanks for vouching. That batch now counts normally.':'Thanks for confirming.'):'Thanks. If others agree, it will count less or be hidden.');
 }
 
 async function deleteReading(r){
