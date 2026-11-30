@@ -18,6 +18,21 @@ try{
 }catch(e){$('#ltxt').textContent='The lake data did not load. Check your connection and reload.';throw e;}
 // Tiles are read straight from the .pmtiles file with range requests, so only what is on screen downloads.
 const protocol=new Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
+/* USGS returns plain white tiles where it has no imagery (Canada, Lake Superior).
+   Turn pure-white pixels see-through so the map background shows there instead. */
+maplibregl.addProtocol('usgs',async(params,abort)=>{
+  const r=await fetch(params.url.replace('usgs://','https://'),{signal:abort.signal});
+  if(!r.ok)throw new Error('tile '+r.status);
+  const buf=await r.arrayBuffer();
+  try{const bmp=await createImageBitmap(new Blob([buf]));
+    const c=new OffscreenCanvas(bmp.width,bmp.height),x=c.getContext('2d');x.drawImage(bmp,0,0);
+    const img=x.getImageData(0,0,bmp.width,bmp.height),d=img.data;let hit=0;
+    for(let i=0;i<d.length;i+=4)if(d[i]>253&&d[i+1]>253&&d[i+2]>253){d[i+3]=0;hit++;}
+    if(!hit)return {data:buf};
+    x.putImageData(img,0,0);
+    return {data:await (await c.convertToBlob({type:'image/png'})).arrayBuffer()};
+  }catch{return {data:buf};}
+});
 const TILE_URL='pmtiles://'+new URL(BASE+'lakes.pmtiles',location.href).href;
 
 /* ---------- color scale (one scheme everywhere) ---------- */
@@ -164,7 +179,7 @@ const fillColor=()=>['case',HAS,iceExpr(['coalesce',['feature-state','avg'],0]),
 map.on('load',()=>{
   // Free public-domain aerial imagery from the USGS National Map (no key, not the newest photos).
   map.addSource('sat',{type:'raster',tileSize:256,maxzoom:16,attribution:'Imagery: USGS The National Map',
-    tiles:['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}']});
+    tiles:['usgs://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}']});
   map.addLayer({id:'sat',type:'raster',source:'sat',layout:{visibility:'none'},paint:{'raster-fade-duration':150}});
   map.addSource('lakes',{type:'vector',url:TILE_URL,promoteId:'id'});
   map.addSource('borders',{type:'geojson',data:fc(BORDERS.borders.map(c=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:c}})))});
