@@ -266,3 +266,29 @@ body.adding #rp.peek{display:none}
 #authIn details.danger p{font-size:.88rem;margin:.5rem 0}
 .dangerbtn{background:#b3261e;color:#fff;border-color:#b3261e;margin-top:8px}
 .dangerbtn:disabled{opacity:.5}
+
+/* lake markup (ice roads etc.) */
+.mkpop{position:relative;min-width:190px;max-width:250px;padding:10px 12px;font-size:12px;line-height:1.45;cursor:auto}
+.mkpop .x{position:absolute;right:4px;top:4px;border:0;background:transparent;cursor:pointer;color:var(--ink-3);font-size:16px;width:28px;height:28px}
+.mkpop .k{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);padding-right:22px}
+.mkpop .n{font-family:var(--display);font-weight:700;font-size:17px;margin:1px 0 3px}
+.mkpop .l{color:var(--ink-2)}
+.mkpop .tag{display:inline-block;margin:5px 4px 0 0;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;background:var(--hover)}
+.mkpop .tag.fresh{color:#15803d;background:rgba(21,128,61,.12)}
+.mkpop .tag.old{color:var(--ink-2);background:rgba(107,114,128,.18)}
+.mkpop .tag.closed{color:#b91c1c;background:rgba(220,38,38,.12)}
+.mkpop .tag.demo{color:#92400e;background:rgba(245,165,36,.2)}
+.mkpop .who{margin-top:6px;font-weight:600}
+.mkpop .who.official{color:#1d4ed8}
+.mkpop .who.trusted{color:#15803d}
+.mkpop .who.unverified{color:var(--ink-3);font-weight:500}
+.mkpop .warn{margin:7px 0 0;font-size:10.5px;color:var(--ink-3)}
+.mkkey{margin-top:10px;display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--ink-2)}
+.mkkey h3{flex-basis:100%;margin:0 0 2px!important}
+.mkkey span{display:inline-flex;align-items:center;gap:5px}
+.mkkey .sw{display:inline-block;width:18px;height:6px;border-radius:3px}
+.mkkey .sw.road{background:#fff;box-shadow:0 0 0 2px #0f3b57}
+.mkkey .sw.trail{background:repeating-linear-gradient(90deg,#f97316 0 5px,transparent 5px 8px)}
+.mkkey .sw.ridge{background:repeating-linear-gradient(135deg,#dc2626 0 2px,transparent 2px 5px);height:8px}
+.mkkey .sw.haz{width:10px;height:10px;border-radius:2px;background:#dc2626}
+.mkkey .sw.old{background:repeating-linear-gradient(90deg,#9ca3af 0 5px,transparent 5px 8px)}
