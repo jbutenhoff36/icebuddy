@@ -2,6 +2,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { supabase } from './supabase.js';
+import * as markup from './markup.js';
 import './style.css';
 
 const $=s=>document.querySelector(s);
@@ -194,6 +195,7 @@ map.on('load',()=>{
   map.addSource('me',{type:'geojson',data:fc([])});
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
+  markup.init(map,supabase,()=>user);
   setSatellite(store.get('sat')==='on',false);
   syncStates();resize();draw();
   $('#loading').hidden=true;
@@ -245,7 +247,8 @@ function draw(){
   const z=map.getZoom();
   ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
   pinsOnScreen=[];
-  const ba=blendAlpha(z),pa=pinAlpha(z),vb=map.getBounds();
+  // Lighten the blend where ice roads and other markup are on screen so they read through it.
+  const ba=blendAlpha(z)*(markup.onScreen()?0.5:1),pa=pinAlpha(z),vb=map.getBounds();
   const visible=reported().filter(l=>l.geom&&!(l.bbox[2]<vb.getWest()||l.bbox[0]>vb.getEast()||l.bbox[3]<vb.getSouth()||l.bbox[1]>vb.getNorth()));
   if(ba>0.01){
     for(const l of visible){
@@ -763,8 +766,9 @@ map.on('click',async e=>{
   }
   if(pinAlpha(map.getZoom())>0.3){let best=null,bd=18*18;
     for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<bd){bd=d;best=r;}}
-    if(best){showPop(best);selectLake(best.lake,false);return;}}
+    if(best){markup.closePop();showPop(best);selectLake(best.lake,false);return;}}
   hidePop();
+  if(markup.click(e))return;
   if(f)selectLake(f.properties.id,false,f.properties);else clearSel();
 });
 
