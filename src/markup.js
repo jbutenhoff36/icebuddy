@@ -182,6 +182,7 @@ function openPop(m, lngLat) {
   if (m.visibility === 'private') box.append(el('div', 'tag priv', 'Private: only you can see this'));
   if (demo) box.append(el('div', 'tag demo', 'Demo markup, not real'));
   box.append(el('p', 'warn', 'Drawn by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
+  if (m.mine && !demo && opts.ownerActions) opts.ownerActions(m, box);
   pop = new maplibregl.Marker({ element: box, anchor: 'bottom', offset: [0, -10] }).setLngLat(lngLat).addTo(map);
   box.addEventListener('click', e => e.stopPropagation());
 }

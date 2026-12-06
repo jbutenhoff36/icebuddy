@@ -3,6 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { supabase } from './supabase.js';
 import * as markup from './markup.js';
+import * as editor from './editor.js';
 import './style.css';
 
 const $=s=>document.querySelector(s);
@@ -195,7 +196,8 @@ map.on('load',()=>{
   map.addSource('me',{type:'geojson',data:fc([])});
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
-  markup.init(map,supabase,()=>user);
+  markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions});
+  editor.init(map,supabase,{needUser,toast,setSatellite,getSatellite:()=>satellite,collapse});
   setSatellite(store.get('sat')==='on',false);
   syncStates();resize();draw();
   $('#loading').hidden=true;
@@ -335,7 +337,10 @@ function lakeRow(l,detail){
     const rb=el('button','btn primary','Report ice here');rb.addEventListener('click',ev=>{ev.stopPropagation();openReport(l);});
     const nb=el('button','btn','Notify me');nb.addEventListener('click',ev=>{ev.stopPropagation();openAlert(l);});
     const fb=el('button','btn','Ice calc');fb.title='Estimate how fast the ice will grow';fb.addEventListener('click',ev=>{ev.stopPropagation();openForecast(l);});
-    acts.append(rb,nb,fb);d.append(acts);
+    const mb=el('button','btn mkbtn');mb.title='Draw ice roads, trails, ridges, hazards and labels';
+    mb.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Mark up lake';
+    mb.addEventListener('click',ev=>{ev.stopPropagation();editor.openForLake(l);});
+    acts.append(rb,mb,nb,fb);d.append(acts);
     const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
     if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,'Reports'));
       d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));}
@@ -369,6 +374,7 @@ function renderList(){
 async function selectLake(id,fly,props){
   if(fcLakeRef&&fcLakeRef.id!==id)$('#fc').hidden=true;
   selected=id;const l=lakeInfo(id,props);
+  editor.setLake(l);
   map.setFilter('sel',['==',['get','id'],id||'']);
   if(fly){query='';$('#q').value='';}
   renderList();
@@ -379,7 +385,7 @@ async function selectLake(id,fly,props){
   if(!fly&&!wide()&&$('#panel').classList.contains('collapsed'))collapse(false,false);
   const row=document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);row&&row.scrollIntoView({block:wide()?'nearest':'start',behavior:'smooth'});
 }
-function clearSel(){selected=null;map.setFilter('sel',['==',['get','id'],'']);renderList();}
+function clearSel(){selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();}
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim();renderList();},120);});
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const f=document.querySelector('.row');f&&selectLake(f.dataset.id,true);}});
 $('#sort').addEventListener('change',renderList);
@@ -753,6 +759,7 @@ $('#gpsBtn').addEventListener('click',async()=>{
 });
 
 map.on('click',async e=>{
+  if(editor.click(e))return;
   const {x,y}=e.point,ll=e.lngLat;
   const f=map.queryRenderedFeatures(e.point,{layers:['water']})[0];
   if(adding){
