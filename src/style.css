@@ -292,3 +292,55 @@ body.adding #rp.peek{display:none}
 .mkkey .sw.ridge{background:repeating-linear-gradient(135deg,#dc2626 0 2px,transparent 2px 5px);height:8px}
 .mkkey .sw.haz{width:10px;height:10px;border-radius:2px;background:#dc2626}
 .mkkey .sw.old{background:repeating-linear-gradient(90deg,#9ca3af 0 5px,transparent 5px 8px)}
+
+/* markup editor (step 2) */
+.mkbtn svg{flex:none}
+#edFab{position:absolute;z-index:4;right:max(16px,env(safe-area-inset-right,0px));top:calc(max(16px,env(safe-area-inset-top,0px)) + 210px);
+  height:40px;padding:0 14px 0 12px;border:0;border-radius:999px;display:flex;align-items:center;gap:7px;cursor:pointer;
+  background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:14px;box-shadow:var(--shadow);max-width:min(260px,calc(100vw - 32px))}
+#edFab[hidden]{display:none}
+#edFab svg{width:17px;height:17px;flex:none}
+#edFab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ed{position:absolute;z-index:6;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom,0px));
+  width:min(560px,calc(100% - 24px));padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px;max-height:70%;overflow:auto}
+#ed[hidden]{display:none}
+.ed-head{display:flex;align-items:flex-start;gap:8px}
+.ed-title{flex:1;display:flex;flex-direction:column}
+.ed-title b{font-family:var(--display);font-size:17px}
+.ed-title span{font-size:12px;color:var(--ink-3)}
+.ed-head .x{border:0;background:transparent;cursor:pointer;color:var(--ink-3);font-size:22px;width:36px;height:36px;border-radius:8px;margin:-6px -6px 0 0}
+.ed-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.ed-kind{display:flex;align-items:center;gap:10px;height:46px;padding:0 12px;border:1px solid var(--rule);border-radius:10px;background:var(--panel-solid);cursor:pointer;font-weight:500;text-align:left;color:var(--ink)}
+.ed-kind:hover{background:var(--hover)}
+.ed-kind .sw{flex:none;display:inline-block;width:22px;height:8px;border-radius:4px}
+.ed-kind .sw.road{background:#fff;box-shadow:0 0 0 2px #0f3b57}
+.ed-kind .sw.trail{background:repeating-linear-gradient(90deg,#f97316 0 6px,transparent 6px 9px)}
+.ed-kind .sw.ridge{background:repeating-linear-gradient(135deg,#dc2626 0 2px,transparent 2px 5px);height:10px}
+.ed-kind .sw.bridge{background:#a16207;height:10px;border-radius:2px}
+.ed-kind .sw.haz{width:0;height:0;border-radius:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:15px solid #dc2626;background:none}
+.ed-kind .sw.area{height:14px;border:2px dashed #0ea5e9;background:rgba(56,189,248,.18)}
+.ed-kind .sw.label{width:22px;height:auto;font:700 13px/1 var(--display);color:var(--ink)}
+.ed-kind .sw.label::before{content:"Aa"}
+.ed-hint,.ed-note{margin:0;font-size:13px;color:var(--ink-2);line-height:1.4}
+.ed-note{font-size:12px;color:var(--ink-3)}
+.ed-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ed-row .grow{flex:1}
+.ed-row .seg{min-width:130px}
+.ed-row .btn:disabled{opacity:.45;cursor:default}
+.ed-form{display:flex;flex-direction:column;gap:10px}
+.ed-form select{height:40px;border-radius:9px;border:1px solid var(--rule);background:var(--panel);padding:0 10px;color:var(--ink);font-size:14px}
+.ed-vis{max-width:240px}
+.ed-vis button{height:36px;font-size:13px}
+.ed-msg{margin:0;font-size:13px;color:#b91c1c;min-height:0}
+.ed-msg:empty{display:none}
+body.editing #panel,body.editing #legend,body.editing #fc,body.editing #pop,body.editing #tip{display:none!important}
+.mkacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mkclose{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.mkclose input{flex:1 1 100%;min-width:0;height:30px;border-radius:8px;border:1px solid var(--rule);background:var(--panel);padding:0 8px;color:var(--ink);font-size:12px}
+.btn.danger{color:#b91c1c}
+@media (max-width:760px){
+  #edFab{top:calc(max(16px,env(safe-area-inset-top,0px)) + 132px)}
+  #ed{left:0;right:0;transform:none;width:auto;bottom:0;border-radius:18px 18px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
+  .ed-kinds{grid-template-columns:1fr 1fr}
+  .ed-kind{height:44px;font-size:13px}
+}
