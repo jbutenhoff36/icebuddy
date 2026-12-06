@@ -301,17 +301,20 @@ body.adding #rp.peek{display:none}
 #edFab[hidden]{display:none}
 #edFab svg{width:17px;height:17px;flex:none}
 #edFab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#ed{position:absolute;z-index:6;left:50%;transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom,0px));
-  width:min(560px,calc(100% - 24px));padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px;max-height:70%;overflow:auto}
+/* The markup toolbar sits across the top of the map so it's easy to find and reach. */
+#ed{position:absolute;z-index:6;left:50%;transform:translateX(-50%);top:max(16px,env(safe-area-inset-top,0px));
+  width:min(680px,calc(100% - 150px));padding:10px 14px 12px;display:flex;flex-direction:column;gap:9px;max-height:75%;overflow:auto}
 #ed[hidden]{display:none}
 .ed-head{display:flex;align-items:flex-start;gap:8px}
 .ed-title{flex:1;display:flex;flex-direction:column}
 .ed-title b{font-family:var(--display);font-size:17px}
 .ed-title span{font-size:12px;color:var(--ink-3)}
 .ed-head .x{border:0;background:transparent;cursor:pointer;color:var(--ink-3);font-size:22px;width:36px;height:36px;border-radius:8px;margin:-6px -6px 0 0}
-.ed-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.ed-kind{display:flex;align-items:center;gap:10px;height:46px;padding:0 12px;border:1px solid var(--rule);border-radius:10px;background:var(--panel-solid);cursor:pointer;font-weight:500;text-align:left;color:var(--ink)}
+.ed-kinds{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:2px 14px}
+.ed-kinds::-webkit-scrollbar{display:none}
+.ed-kind{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border:1px solid var(--rule);border-radius:999px;background:var(--panel-solid);cursor:pointer;font-weight:500;font-size:13px;white-space:nowrap;color:var(--ink)}
 .ed-kind:hover{background:var(--hover)}
+.ed-kind[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--panel-solid));font-weight:600}
 .ed-kind .sw{flex:none;display:inline-block;width:22px;height:8px;border-radius:4px}
 .ed-kind .sw.road{background:#fff;box-shadow:0 0 0 2px #0f3b57}
 .ed-kind .sw.trail{background:repeating-linear-gradient(90deg,#f97316 0 6px,transparent 6px 9px)}
@@ -333,14 +336,21 @@ body.adding #rp.peek{display:none}
 .ed-vis button{height:36px;font-size:13px}
 .ed-msg{margin:0;font-size:13px;color:#b91c1c;min-height:0}
 .ed-msg:empty{display:none}
-body.editing #panel,body.editing #legend,body.editing #fc,body.editing #pop,body.editing #tip{display:none!important}
+body.editing #panel,body.editing #legend,body.editing #fc,body.editing #pop,body.editing #tip,body.editing #mode{display:none!important}
+body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))}
 .mkacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .mkclose{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .mkclose input{flex:1 1 100%;min-width:0;height:30px;border-radius:8px;border:1px solid var(--rule);background:var(--panel);padding:0 8px;color:var(--ink);font-size:12px}
 .btn.danger{color:#b91c1c}
 @media (max-width:760px){
   #edFab{top:calc(max(16px,env(safe-area-inset-top,0px)) + 132px)}
-  #ed{left:0;right:0;transform:none;width:auto;bottom:0;border-radius:18px 18px 0 0;padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
-  .ed-kinds{grid-template-columns:1fr 1fr}
-  .ed-kind{height:44px;font-size:13px}
+  #ed{left:0;right:0;transform:none;width:auto;top:0;border-radius:0 0 18px 18px;padding-top:calc(10px + env(safe-area-inset-top,0px));max-height:70%}
+  body.editing #zoom{top:calc(var(--edh,0px) + 12px)}
+  .ed-hint{font-size:12.5px}
 }
+/* GPS tracks, reconfirm-all and the resort badge link, under the kind chips. */
+.mkkey .sw.track,.ed-kind .sw.track{background:#7c3aed;height:4px}
+.ed-extras{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--rule);padding-top:9px}
+.ed-extras .ed-note.grow{min-width:140px}
+.btn.rec .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#dc2626;margin-right:6px;vertical-align:-1px}
+.ed-resort{align-self:flex-start;font-size:12px;padding:0}

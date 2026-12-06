@@ -1,6 +1,8 @@
-/* Lake markup editor (step 2): draw and edit roads, trails, ridges, bridges, hazards, areas and labels by hand.
-   Opened from "Mark up this lake" on the lake card or the floating Mark up button. */
+/* Lake markup editor: draw and edit roads, trails, ridges, bridges, hazards, areas and labels by hand,
+   record or import GPS tracks, and reconfirm or check markup.
+   Opened from "Mark up lake" on the lake card or the floating Mark up button. */
 import * as markup from './markup.js';
+import * as gps from './gps.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -9,18 +11,21 @@ const store = { get(k) { try { return localStorage.getItem('icebuddy.' + k); } c
 
 /* What each kind is drawn as, and the hint shown while drawing. */
 const TOOLS = [
-  { kind: 'road', label: 'Plowed road', shape: 'line', hint: 'Tap along the road to add points. Drag a point to move it.' },
-  { kind: 'trail', label: 'Snowmobile / ATV trail', shape: 'line', hint: 'Tap along the trail to add points. Drag a point to move it.' },
-  { kind: 'ridge', label: 'Pressure ridge', shape: 'line', hint: 'Tap along the ridge or heave. Drag a point to move it.' },
-  { kind: 'bridge', label: 'Bridge / crossing', shape: 'line', hint: 'Tap both ends of the bridge, or tap once for a spot.' },
+  { kind: 'road', label: 'Plowed road', short: 'Road', shape: 'line', hint: 'Tap along the road to add points. Drag a point to move it.' },
+  { kind: 'trail', label: 'Snowmobile / ATV trail', short: 'Trail', shape: 'line', hint: 'Tap along the trail to add points. Drag a point to move it.' },
+  { kind: 'ridge', label: 'Pressure ridge', short: 'Ridge', shape: 'line', hint: 'Tap along the ridge or heave. Drag a point to move it.' },
+  { kind: 'bridge', label: 'Bridge / crossing', short: 'Bridge', shape: 'line', hint: 'Tap both ends of the bridge, or tap once for a spot.' },
   { kind: 'hazard', label: 'Hazard', shape: 'point', hint: 'Tap the hazard. Switch to Area to outline a bigger spot.' },
   { kind: 'area', label: 'Area', shape: 'poly', hint: 'Tap around the edge of the area. Fish house villages, parking, and so on.' },
-  { kind: 'label', label: 'Text label', shape: 'point', hint: 'Tap where the name should go.' },
+  { kind: 'label', label: 'Text label', short: 'Label', shape: 'point', hint: 'Tap where the name should go.' },
+  // Only offered for a recorded or imported track, which can also be saved as a road, trail or ridge.
+  { kind: 'track', label: 'GPS track', short: 'GPS track', shape: 'line', gpsOnly: true,
+    hint: 'Save it as a GPS track, or pick Road or Trail above. Drag a point to fix a GPS jump.' },
 ];
 const TOOL = Object.fromEntries(TOOLS.map(t => [t.kind, t]));
-const HAS_VEHICLE = new Set(['road', 'trail', 'bridge']);
+const HAS_VEHICLE = new Set(['road', 'trail', 'bridge', 'track']);
 const CLOSABLE = new Set(['road', 'trail', 'bridge']);
-const SWATCH = { road: 'road', trail: 'trail', ridge: 'ridge', bridge: 'bridge', hazard: 'haz', area: 'area', label: 'label' };
+const SWATCH = { road: 'road', trail: 'trail', ridge: 'ridge', bridge: 'bridge', hazard: 'haz', area: 'area', label: 'label', track: 'track' };
 
 let map, supabase, o;
 let lake = null;                      // the selected lake
@@ -42,16 +47,10 @@ function ewkt(g) {
   if (g.type === 'LineString') return `SRID=4326;LINESTRING(${g.coordinates.map(xy).join(',')})`;
   return `SRID=4326;POLYGON((${g.coordinates[0].map(xy).join(',')}))`;
 }
-function meters(a, b) {
-  const R = 6371008, t = Math.PI / 180, dLat = (b[1] - a[1]) * t, dLon = (b[0] - a[0]) * t;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * t) * Math.cos(b[1] * t) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
+const distTxt = m => { const mi = m / 1609.344; return mi >= 0.1 ? mi.toFixed(mi < 10 ? 2 : 1) + ' mi' : Math.round(m * 3.28084) + ' ft'; };
 function lengthTxt() {
   if (st.shape !== 'line' || st.pts.length < 2) return '';
-  let m = 0; for (let i = 1; i < st.pts.length; i++) m += meters(st.pts[i - 1], st.pts[i]);
-  const mi = m / 1609.344;
-  return mi >= 0.1 ? mi.toFixed(mi < 10 ? 2 : 1) + ' mi' : Math.round(m * 3.28084) + ' ft';
+  return distTxt(gps.lineMeters(st.pts));
 }
 function fromGeojson(g) {
   if (g.type === 'Point') return { shape: 'point', pts: [g.coordinates.slice()] };
@@ -69,26 +68,48 @@ function addLayers() {
     layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': accent, 'line-width': 3.5, 'line-dasharray': [2, 1] } });
   map.addLayer({ id: 'ed-mid', type: 'circle', source: 'ed', filter: ['==', ['get', 'r'], 'mid'],
     paint: { 'circle-radius': 6, 'circle-color': 'rgba(255,255,255,.55)', 'circle-stroke-color': accent, 'circle-stroke-width': 1.5 } });
+  map.addLayer({ id: 'ed-here', type: 'circle', source: 'ed', filter: ['==', ['get', 'r'], 'here'],
+    paint: { 'circle-radius': 8, 'circle-color': '#2563eb', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'ed-vtx', type: 'circle', source: 'ed', filter: ['==', ['get', 'r'], 'vtx'],
-    paint: { 'circle-radius': ['case', ['get', 'sel'], 10, 8], 'circle-color': ['case', ['get', 'sel'], accent, '#fff'],
+    paint: { 'circle-radius': ['case', ['get', 'sel'], 10, ['get', 'sm'], 4.5, 8], 'circle-color': ['case', ['get', 'sel'], accent, '#fff'],
              'circle-stroke-color': accent, 'circle-stroke-width': 3 } });
 }
 function render() {
   if (!st) { map.getSource('ed')?.setData(fc([])); return; }
+  if (st.step === 'rec') return renderRec();
   const f = [], g = draftGeom(), p = st.pts;
   if (g && g.type !== 'Point') f.push({ type: 'Feature', properties: { r: 'shape' }, geometry: g });
   // Half-way handles: tap one to add a point there.
-  if (st.shape !== 'point' && !(st.kind === 'bridge' && p.length < 2)) {
+  if (st.shape !== 'point' && !st.gps && !(st.kind === 'bridge' && p.length < 2)) {
     const n = st.shape === 'poly' && p.length >= 3 ? p.length : p.length - 1;
     for (let i = 0; i < n; i++) {
       const a = p[i], b = p[(i + 1) % p.length];
       f.push({ type: 'Feature', properties: { r: 'mid', i }, geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } });
     }
   }
-  p.forEach((c, i) => f.push({ type: 'Feature', properties: { r: 'vtx', i, sel: i === st.sel }, geometry: { type: 'Point', coordinates: c } }));
+  p.forEach((c, i) => f.push({ type: 'Feature', properties: { r: 'vtx', i, sel: i === st.sel, sm: !!st.gps }, geometry: { type: 'Point', coordinates: c } }));
   map.getSource('ed').setData(fc(f));
   drawBar();
 }
+
+/* ---------- which lake ---------- */
+// The lake under a screen point, from the lake tiles. Null on land.
+function lakeAtPoint(pt) {
+  if (!map.getLayer('water')) return null;
+  const f = map.queryRenderedFeatures(pt, { layers: ['water'] })[0];
+  if (!f) return null;
+  return o.lakeInfo ? o.lakeInfo(f.properties.id, f.properties) : { id: f.properties.id, name: f.properties.name || '' };
+}
+// While drawing, the lake is where the first point went; otherwise the lake in the middle of the screen.
+function curLake() {
+  if (st?.lake && (st.pts.length || st.editing)) return st.lake;
+  const c = map.getContainer(), x = c.clientWidth / 2, y = c.clientHeight / 2;
+  // Middle of the screen, or failing that the nearest lake close to it. Land in the middle means no lake.
+  return lakeAtPoint([x, y]) || lakeAtPoint([[x - 50, y - 50], [x + 50, y + 50]]) || null;
+}
+const lakeName = l => !l ? 'a lake' : l.name || ('an unnamed lake' + (l.county ? ' in ' + l.county + ' County' : ''));
+// "Mark up Lake A" or, for a road across connected lakes, "Mark up Lake A + Lake B".
+const lakesTitle = L => (st?.lakes?.length > 1 && st.pts.length > 1) ? st.lakes.map(lakeName).join(' + ') : lakeName(L);
 
 /* ---------- the sheet ---------- */
 function btn(text, cls, on) { const b = el('button', 'btn ' + (cls || ''), text); b.type = 'button'; b.onclick = on; return b; }
@@ -98,32 +119,52 @@ function sheetHead(title, sub) {
   const x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Stop marking up'); x.onclick = () => close();
   h.append(t, x); return h;
 }
-function drawPick() {
-  st.step = 'pick';
-  sheet.replaceChildren(sheetHead('Mark up ' + (lake?.name || 'this lake'), 'What do you want to add?'));
-  const g = el('div', 'ed-kinds');
-  for (const t of TOOLS) {
-    const b = el('button', 'ed-kind'); b.type = 'button';
-    b.append(el('i', 'sw ' + SWATCH[t.kind]), el('span', null, t.label));
-    b.onclick = () => startDraw(t.kind);
+function drawPick() { stopRec(); Object.assign(st, { step: 'pick', kind: null, pts: [], sel: -1, lake: null, lakes: null, gps: false, editing: null }); render(); drawSheet(); }
+function kindChips() {
+  const g = el('div', 'ed-kinds'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'What to add');
+  // A GPS track can be saved as any line kind; drawing by hand offers everything but "GPS track".
+  for (const t of TOOLS.filter(t => st.gps ? t.shape === 'line' && t.kind !== 'bridge' : !t.gpsOnly)) {
+    const b = el('button', 'ed-kind'); b.type = 'button'; b.setAttribute('aria-pressed', String(st.kind === t.kind));
+    b.append(el('i', 'sw ' + SWATCH[t.kind]), el('span', null, t.short || t.label));
+    b.onclick = () => { if (st.kind === t.kind) return; startDraw(t.kind); b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); };
     g.append(b);
   }
-  sheet.append(g, el('p', 'ed-note', 'Satellite view is on to help you line things up. Tap the × when you’re done.'));
+  return g;
 }
 function startDraw(kind, existing) {
   const t = TOOL[kind];
-  Object.assign(st, { step: 'draw', kind, shape: t.shape, pts: [], sel: -1, editing: existing || null });
+  // Switching between line kinds keeps what you've drawn so far.
+  const keep = !existing && st.step === 'draw' && st.shape === 'line' && t.shape === 'line' && st.pts.length;
+  const pts = keep ? st.pts : [];
+  Object.assign(st, { step: 'draw', kind, shape: t.shape, pts, sel: -1, editing: existing || null });
+  if (!keep) { st.lake = null; st.lakes = null; st.gps = false; }
+  if (existing) st.lake = o.lakeInfo ? o.lakeInfo(existing.lake_id, {}) : null;
   if (existing) Object.assign(st, fromGeojson(existing.geojson));
+  if (existing?.kind === 'track') st.gps = true;
   if (kind === 'hazard' && store.get('hazShape') === 'poly' && !existing) st.shape = 'poly';
   render();
 }
-function drawBar() {
-  if (st.step !== 'draw') return;
+function drawBar() { if (st && (st.step === 'draw' || st.step === 'pick')) drawSheet(); }
+let shownLake = null;
+function drawSheet() {
+  const L = curLake();
+  // Outline the lake being marked up, and make it the selected lake when you finish.
+  if ((L?.id || null) !== (shownLake?.id || null)) { shownLake = L; o.highlight?.(L?.id || null); }
+  if (st.step === 'pick') {
+    sheet.replaceChildren(sheetHead(L ? 'Mark up ' + lakeName(L) : 'Mark up a lake', L ? 'Pick what to add, then tap the map' : 'Move the map to a lake'), kindChips());
+    sheet.append(pickExtras(L));
+    return;
+  }
+  if (st.step === 'rec') return recSheet();
   const t = TOOL[st.kind];
-  sheet.replaceChildren(sheetHead(st.editing ? 'Edit ' + t.label.toLowerCase() : t.label, lengthTxt()));
+  const len = lengthTxt();
+  if (st.editing) sheet.replaceChildren(sheetHead('Edit ' + t.label.toLowerCase(), lakeName(L) + (len ? ' · ' + len : '')));
+  else sheet.replaceChildren(sheetHead('Mark up ' + lakesTitle(L), t.label + (len ? ' · ' + len : '')), kindChips());
   const hint = st.kind === 'hazard' && st.shape === 'poly' ? 'Tap around the edge of the hazard. Drag a point to move it.' : t.hint;
   const far = map.getZoom() < 12.5 && !st.pts.length;
-  sheet.append(el('p', 'ed-hint', far ? 'Tap the spot on the lake where you want to start. The map will zoom in.'
+  sheet.append(el('p', 'ed-hint', st.gps ? (st.lake ? 'Save it as a GPS track, or pick Road or Trail above. Drag a point to fix a GPS jump.'
+      : 'Checking which lake this is on… It has to cross a lake to be saved.')
+    : far ? 'Tap the spot on the lake where you want to start. The map will zoom in.'
     : st.pts.length && st.shape !== 'point' ? 'Tap a hollow dot to add a point between two others. Tap a point to select it.' : hint));
   const row = el('div', 'ed-row');
   if (st.kind === 'hazard' && !st.editing) {
@@ -136,10 +177,11 @@ function drawBar() {
     row.append(seg);
   }
   if (st.sel >= 0) row.append(btn('Delete point', '', () => { st.pts.splice(st.sel, 1); st.sel = -1; render(); }));
-  else if (st.pts.length && st.shape !== 'point') row.append(btn('Undo', '', () => { st.pts.pop(); render(); }));
+  else if (st.pts.length && st.shape !== 'point' && !st.gps) row.append(btn('Undo', '', () => { st.pts.pop(); render(); }));
   row.append(el('span', 'grow'));
-  if (!st.editing) row.append(btn('Back', '', () => { st.pts = []; render(); drawPick(); }));
-  else row.append(btn('Cancel', '', () => close()));
+  if (st.editing) row.append(btn('Cancel', '', () => close()));
+  else if (st.gps) row.append(discardBtn('Discard track', () => { gps.forget(); drawPick(); }));
+  else if (st.pts.length) row.append(btn('Start over', '', () => { st.pts = []; st.sel = -1; st.lake = null; st.lakes = null; render(); }));
   const done = btn(st.editing ? 'Next' : 'Next', 'primary', () => details());
   done.disabled = !draftGeom();
   row.append(done);
@@ -149,11 +191,12 @@ function details() {
   const g = draftGeom(); if (!g) return;
   st.step = 'form'; st.sel = -1; render();
   const t = TOOL[st.kind], m = st.editing;
-  sheet.replaceChildren(sheetHead(m ? 'Edit ' + t.label.toLowerCase() : 'Save ' + t.label.toLowerCase(), lengthTxt()));
+  const len = lengthTxt();
+  sheet.replaceChildren(sheetHead((m ? 'Edit ' : 'Save ') + t.label.toLowerCase(), 'On ' + lakesTitle(curLake()) + (len ? ' · ' + len : '')));
   const f = el('form', 'ed-form');
   const field = (label, input) => { const l = el('label', 'fl'); l.append(el('span', null, label), input); return l; };
   const name = el('input'); name.maxLength = 60; name.value = m?.name || '';
-  name.placeholder = { road: 'Main Road', trail: 'Trail 7', ridge: 'Big ridge', bridge: 'North bridge', hazard: 'Open water', area: 'Fish house village', label: 'Walleye Flats' }[st.kind];
+  name.placeholder = { road: 'Main Road', trail: 'Trail 7', ridge: 'Big ridge', bridge: 'North bridge', hazard: 'Open water', area: 'Fish house village', label: 'Walleye Flats', track: 'Drive out to the village' }[st.kind];
   f.append(field(st.kind === 'label' ? 'Text to show' : 'Name (optional)', name));
   let veh = null;
   if (HAS_VEHICLE.has(st.kind)) {
@@ -166,12 +209,13 @@ function details() {
   const note = el('input'); note.maxLength = 280; note.value = m?.note || '';
   note.placeholder = st.kind === 'hazard' ? 'Spring hole, stay 100 yards away' : 'Anything people should know';
   f.append(field('Note (optional)', note));
-  let vis = m?.visibility || store.get('mkVis') || 'public';
+  // New markup starts private; people choose Public themselves.
+  let vis = m?.visibility || 'private';
   const seg = el('div', 'seg ed-vis'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Who can see it');
   const visTxt = el('p', 'ed-note');
   const setVis = v => { vis = v; seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
-    visTxt.textContent = v === 'public' ? 'Everyone can see it. Only you can change it.' : 'Only you can see it.'; };
-  for (const [v, txt] of [['public', 'Public'], ['private', 'Private']]) { const b = el('button', null, txt); b.type = 'button'; b.dataset.v = v; b.onclick = () => setVis(v); seg.append(b); }
+    visTxt.textContent = v === 'public' ? 'Everyone can see it. Only you can change it.' : 'Only you can see it. Switch to Public to share it.'; };
+  for (const [v, txt] of [['private', 'Private'], ['public', 'Public']]) { const b = el('button', null, txt); b.type = 'button'; b.dataset.v = v; b.onclick = () => setVis(v); seg.append(b); }
   setVis(vis);
   const vl = el('div', 'fl'); vl.append(el('span', null, 'Who can see it'), seg); f.append(vl, visTxt);
   const msg = el('p', 'ed-msg'); msg.setAttribute('role', 'status');
@@ -185,14 +229,15 @@ function details() {
     save.disabled = true; msg.textContent = 'Saving…';
     const row = { kind: st.kind, geom: ewkt(g), name: name.value.trim() || null, note: note.value.trim() || null,
                   vehicle: veh?.value || null, visibility: vis };
-    store.set('mkVis', vis);
     const q = m ? supabase.from('markups').update(row).eq('id', m.id) : supabase.from('markups').insert(row);
     const { error } = await q;
     save.disabled = false;
     if (error) { msg.textContent = friendly(error); return; }
     o.toast(m ? 'Saved your changes.' : `${TOOL[st.kind].label} saved${vis === 'private' ? ' (only you can see it)' : ''}.`);
     markup.reload();
-    if (m) close(); else { st.pts = []; drawPick(); render(); }
+    if (m) close();
+    else if (st.gps) { gps.forget(); drawPick(); }
+    else { const k = st.kind; st.step = 'pick'; startDraw(k); }
   };
   sheet.append(f);
   if (st.kind === 'label' || !m) setTimeout(() => name.focus({ preventScroll: true }), 50);
@@ -201,8 +246,168 @@ function friendly(e) {
   const t = e.message || '';
   if (/has to be on a lake/i.test(t)) return 'That’s not on a lake. Keep the points on the ice.';
   if (/crosses itself/i.test(t)) return 'That outline crosses itself. Go back and move a point.';
+  if (/80 km/i.test(t)) return 'That line is longer than 50 miles. Split it into shorter pieces.';
+  if (/too many points/i.test(t)) return 'That shape has too many points. Remove some and try again.';
+  if (/check constraint|markups_kind_check/i.test(t)) return 'GPS tracks can’t be saved yet. Save it as a road or trail for now.';
   if (/JWT|auth|permission|row-level/i.test(t)) return 'You need to be signed in to save. Sign in and try again.';
   return 'Couldn’t save: ' + t;
+}
+
+function discardBtn(text, fn) {
+  const b = btn(text, '', () => { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to discard'; return; } fn(); });
+  return b;
+}
+
+/* Under the kind chips when nothing is picked yet: GPS, reconfirm everything, resort badge. */
+function pickExtras(L) {
+  const box = el('div', 'ed-extras');
+  const row = el('div', 'ed-row');
+  const recB = btn('Record GPS track', 'rec', () => startRec());
+  recB.prepend(el('i', 'dot'));
+  const file = el('input'); file.type = 'file'; file.accept = '.gpx,.kml,application/gpx+xml,application/vnd.google-earth.kml+xml'; file.hidden = true;
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = ''; if (!f) return;
+    try { reviewTrack(await gps.readFile(f), 'file'); } catch (e) { o.toast(e.message, 5000); }
+  };
+  row.append(recB, btn('Import GPX / KML', '', () => file.click()), file);
+  box.append(row);
+  const left = gps.saved();
+  if (left) {
+    const r2 = el('div', 'ed-row');
+    r2.append(el('span', 'ed-note grow', `Unsaved GPS recording, ${distTxt(gps.lineMeters(left.pts))}.`),
+      btn('Keep recording', '', () => startRec(left)), btn('Finish it', 'primary', () => reviewTrack(left.pts, 'rec')));
+    box.append(r2);
+  }
+  // "Everything's the same today": one tap reconfirms all of your markup on this lake.
+  const mine = L ? markup.mineOn(L.id) : [];
+  if (mine.length) {
+    const r3 = el('div', 'ed-row');
+    const b = btn(mine.length === 1 ? 'Still good: my 1 item here' : `Still good: all ${mine.length} of mine here`, '', async () => {
+      b.disabled = true;
+      const n = await reconfirm(mine.map(m => m.id));
+      b.disabled = false;
+      if (!n) { o.toast('Couldn’t mark them checked. Try again in a minute.'); return; }
+      o.toast(`Marked ${n} item${n === 1 ? '' : 's'} on ${lakeName(L)} as checked today.`); markup.reload();
+    });
+    r3.append(el('span', 'ed-note grow', 'Nothing changed out there today?'), b);
+    box.append(r3);
+  }
+  if (o.resortRequest) {
+    const a = el('button', 'link ed-resort', 'Run a resort or plow roads? Get the Official badge'); a.type = 'button';
+    a.onclick = () => o.resortRequest();
+    box.append(a);
+  }
+  return box;
+}
+
+/* ---------- GPS recording ---------- */
+let rec = null, followed = false;
+function startRec(resume) {
+  stopRec();
+  Object.assign(st, { step: 'rec', kind: null, pts: [], sel: -1, gps: true, editing: null, lake: null, lakes: null });
+  followed = false;
+  rec = new gps.Recorder(onFix, resume);
+  rec.start();
+  render(); drawSheet();
+}
+function stopRec() { if (rec) { rec.stop(); rec = null; } }
+function onFix(r) {
+  if (!st || st.step !== 'rec' || r !== rec) return;
+  // Keep your spot in view while you drive.
+  if (r.here) {
+    const p = map.project(r.here), c = map.getContainer(), top = (sheet.offsetHeight || 0) + 20;
+    if (!followed && map.getZoom() < 14) map.easeTo({ center: r.here, zoom: 15, duration: 600 });
+    else if (p.x < 40 || p.x > c.clientWidth - 40 || p.y < top || p.y > c.clientHeight - 40) map.easeTo({ center: r.here, duration: 500 });
+    followed = true;
+  }
+  renderRec(); recSheet();
+}
+function renderRec() {
+  const f = [];
+  if (rec?.pts.length > 1) f.push({ type: 'Feature', properties: { r: 'shape' }, geometry: { type: 'LineString', coordinates: rec.pts } });
+  if (rec?.here) f.push({ type: 'Feature', properties: { r: 'here' }, geometry: { type: 'Point', coordinates: rec.here } });
+  map.getSource('ed').setData(fc(f));
+}
+function recSheet() {
+  if (!rec) return;
+  const mins = Math.round((Date.now() - rec.started) / 60e3);
+  const sub = rec.paused ? 'Paused' : `${distTxt(rec.meters)} · ${mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min'}`;
+  sheet.replaceChildren(sheetHead('Recording GPS track', sub));
+  const status = rec.error ? rec.error
+    : rec.acc == null ? 'Finding your location…'
+    : rec.acc > 25 ? `Weak GPS signal (±${Math.round(rec.acc)} m). Waiting for a better fix…`
+    : `GPS good (±${Math.round(rec.acc)} m).`;
+  sheet.append(el('p', 'ed-hint', status + ' Keep the screen on and IceBuddy open. Most phones stop recording when the screen turns off.'));
+  const row = el('div', 'ed-row');
+  row.append(btn(rec.paused ? 'Resume' : 'Pause', '', () => rec.pause(!rec.paused)));
+  row.append(discardBtn('Discard', () => { stopRec(); gps.forget(); drawPick(); }));
+  row.append(el('span', 'grow'));
+  const done = btn('Stop and review', 'primary', () => { const p = rec.pts; stopRec(); reviewTrack(p, 'rec'); });
+  done.disabled = rec.pts.length < 2;
+  row.append(done);
+  sheet.append(row);
+}
+
+/* A recorded or imported track: simplify it, show it, and let the user save it as a track, road or trail. */
+function reviewTrack(raw, from) {
+  stopRec();
+  const pts = gps.simplify(gps.clean(raw));
+  if (pts.length < 2) { o.toast('That track is too short to save.'); return; }
+  if (from === 'file') gps.forget();
+  Object.assign(st, { step: 'draw', kind: 'track', shape: 'line', pts, sel: -1, gps: true, editing: null, lake: null, lakes: null });
+  let w = 180, s = 90, e = -180, n = -90;
+  for (const [x, y] of pts) { w = Math.min(w, x); s = Math.min(s, y); e = Math.max(e, x); n = Math.max(n, y); }
+  const top = Math.max(sheet.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top, 140) + 40;
+  map.stop();
+  map.fitBounds([[w, s], [e, n]], { padding: { top, bottom: 50, left: 40, right: 70 }, maxZoom: 16, duration: 0 });
+  render();
+  // Which lakes it crosses, from the lake tiles once they're drawn at the new view.
+  map.once('idle', () => {
+    if (!st?.gps) return;
+    const step = Math.max(1, Math.floor(pts.length / 60)), seen = new Map();
+    for (let i = 0; i < pts.length; i += step) { const l = lakeAtPoint(map.project(pts[i])); if (l && !seen.has(l.id)) seen.set(l.id, l); }
+    st.lakes = [...seen.values()]; st.lake = st.lakes[0] || null;
+    if (!st.lake) o.toast('This track doesn’t cross a lake, so it can’t be saved here.', 5000);
+    drawSheet();
+  });
+}
+
+/* ---------- checks ---------- */
+// Marks your own markup as checked today. Returns how many were updated (0 on failure).
+async function reconfirm(ids) {
+  const { data, error } = await supabase.rpc('markup_reconfirm', { ids });
+  if (!error) return data || 0;
+  if (!/markup_reconfirm|schema cache|does not exist|Could not find/i.test(error.message || '')) return 0;
+  // Before the database update: set the date directly, a minute back in case the phone clock runs fast.
+  const r = await supabase.from('markups').update({ verified_at: new Date(Date.now() - 60e3).toISOString() }).in('id', ids).select('id');
+  return r.error ? 0 : r.data?.length || 0;
+}
+/* "Still good" / "Problem here" on someone else's public markup. */
+export function checkActions(m, box, fake) {
+  const row = el('div', 'mkacts');
+  const send = async (kind, note) => {
+    if (fake) { o.toast('This is demo markup, so nothing was sent.'); return false; }
+    const { error } = await supabase.from('markup_checks')
+      .upsert({ markup_id: m.id, kind, note: note || null, created_at: new Date().toISOString() }, { onConflict: 'markup_id,user_id' });
+    if (error) { o.toast('Couldn’t send that: ' + error.message); return false; }
+    o.toast(kind === 'good' ? 'Thanks. It shows as checked today.' : 'Thanks. People will see there’s a problem.', 3500);
+    markup.reload(); return true;
+  };
+  const good = el('button', 'btn sm primary', 'Still good'); good.type = 'button';
+  good.title = 'You were just there and it matches';
+  good.onclick = () => o.needUser('Sign in to confirm markup', async () => { good.disabled = true; await send('good'); good.disabled = false; });
+  const bad = el('button', 'btn sm', 'Problem here'); bad.type = 'button';
+  bad.onclick = () => o.needUser('Sign in to report a problem', () => {
+    if (box.querySelector('.mkclose')) return;
+    const f = el('form', 'mkclose');
+    const inp = el('input'); inp.placeholder = 'What’s wrong? e.g. ridge across the road'; inp.maxLength = 200;
+    const go = el('button', 'btn sm primary', 'Send'); go.type = 'submit';
+    f.append(inp, go);
+    f.onsubmit = async ev => { ev.preventDefault(); go.disabled = true; if (await send('problem', inp.value.trim())) f.remove(); else go.disabled = false; };
+    row.after(f); inp.focus();
+  });
+  row.append(good, bad);
+  box.append(row);
 }
 
 /* ---------- map input ---------- */
@@ -227,6 +432,20 @@ export function click(e) {
   if (v) { const i = v.properties.i; st.sel = st.sel === i ? -1 : i; render(); return true; }
   const mid = hit(e, 'ed-mid', 10);
   if (mid) { st.pts.splice(mid.properties.i + 1, 0, ll); st.sel = -1; render(); return true; }
+  // A GPS track is edited by dragging its points, not by adding more.
+  if (st.gps) { if (st.sel >= 0) { st.sel = -1; render(); } return true; }
+  // Keep each item on one lake. The first point sets which lake it is.
+  const here = lakeAtPoint(e.point);
+  const first = st.shape === 'point' || !st.pts.length;
+  if (first) {
+    if (!here) { o.toast('That spot is on land. Start on the lake.'); return true; }
+    st.lake = here;
+    st.lakes = [here];
+  } else if (here && !st.lakes?.some(l => l.id === here.id)) {
+    // Roads and trails can run from one lake into a connected one. It shows on both and is filed under the lake with most of it.
+    st.lakes = [...(st.lakes || [st.lake]), here];
+    o.toast(`This now runs onto ${lakeName(here)} too. That's fine; it shows on both lakes.`, 4000);
+  }
   if (st.shape === 'point') st.pts = [ll];
   else if (st.kind === 'bridge' && st.pts.length >= 2) { st.pts = [st.pts[0], ll]; }
   else if (st.sel >= 0) { st.sel = -1; }
@@ -262,7 +481,7 @@ function open(existing) {
       o.collapse(true, false);
       document.body.classList.add('editing');
     }
-    st = { step: 'pick', pts: [], sel: -1 };
+    st = { step: 'pick', pts: [], sel: -1, kind: null, lake: null };
     sheet.hidden = false;
     if (existing) {
       startDraw(existing.kind, existing);
@@ -279,7 +498,11 @@ function open(existing) {
 }
 export function close() {
   if (!st) return;
+  if (st.step === 'rec' && rec?.pts.length > 1) o.toast('Your recording is kept on this phone. Open Mark up to finish it.', 4500);
+  stopRec();
   st = null; render();
+  if (shownLake?.id && shownLake.id !== lake?.id) o.select?.(shownLake.id); else o.highlight?.(lake?.id || null);
+  shownLake = null;
   sheet.hidden = true;
   o.setSatellite(prevSat, false);
   document.body.classList.remove('editing');
@@ -304,10 +527,9 @@ export function ownerActions(m, box) {
   still.title = 'Mark it as checked today';
   still.onclick = async () => {
     still.disabled = true;
-    // The server never lets a check date go into the future, so allow for a phone clock that runs fast.
-    const { data, error } = await supabase.from('markups').update({ verified_at: new Date(Date.now() - 60e3).toISOString() }).eq('id', m.id).select('verified_at');
+    const n = await reconfirm([m.id]);
     still.disabled = false;
-    if (error || !data?.length) { o.toast('Couldn’t mark it checked. Try again in a minute.'); return; }
+    if (!n) { o.toast('Couldn’t mark it checked. Try again in a minute.'); return; }
     o.toast('Marked as checked today.'); markup.reload();
   };
   const edit = el('button', 'btn sm', 'Edit'); edit.type = 'button'; edit.onclick = () => open(m);
@@ -346,7 +568,9 @@ export function init(m, sb, options) {
   map = m; supabase = sb; o = options;
   sheet = $('#ed'); fab = $('#edFab');
   addLayers();
-  map.on('zoomend', () => { if (st?.step === 'draw') drawBar(); });
+  // The title follows the lake in the middle of the screen until you place a first point.
+  map.on('moveend', () => { if (st && (st.step === 'pick' || (st.step === 'draw' && !st.pts.length))) drawSheet(); else if (st?.step === 'draw') drawBar(); });
+  new ResizeObserver(() => document.documentElement.style.setProperty('--edh', (sheet.hidden ? 0 : sheet.offsetHeight) + 'px')).observe(sheet);
   for (const t of ['mousedown', 'touchstart']) map.on(t, 'ed-vtx', startDrag);
   map.on('mouseenter', 'ed-vtx', () => { if (!drag) map.getCanvas().style.cursor = 'grab'; });
   map.on('mouseleave', 'ed-vtx', () => { if (!drag) map.getCanvas().style.cursor = ''; });
@@ -361,3 +585,5 @@ export function init(m, sb, options) {
   });
   syncButton();
 }
+// Markup on the map changed (saved, reloaded): the "Still good: all of mine" count may have too.
+export function markupChanged() { if (st?.step === 'pick') drawSheet(); }
