@@ -93,6 +93,7 @@
       <h3>Lake markup</h3>
       <span><i class="sw road"></i>Plowed road</span><span><i class="sw trail"></i>Trail</span>
       <span><i class="sw ridge"></i>Pressure ridge</span><span><i class="sw haz"></i>Hazard</span>
+      <span><i class="sw track"></i>GPS track</span>
       <span><i class="sw old"></i>Old: not checked in 3+ days</span>
     </div>
     </div>
@@ -142,6 +143,9 @@
       <ul id="acctAlerts" class="alist"></ul>
       <div class="btns"><button class="btn" id="acctNewAlert">New alert</button><button class="btn" id="acctTestPush">Send a test notification</button></div>
       <p class="msg" id="acctMsg" role="status"></p>
+      <h3>Resort or business</h3>
+      <p id="resortStatus" class="sub">Resorts, outfitters and plow crews can get an Official badge on their markup.</p>
+      <div class="btns"><button class="btn" id="acctResort" type="button">Get the Official badge</button></div>
       <div class="btns"><button class="btn" id="signOut">Sign out</button></div>
       <details class="danger"><summary>Delete my account</summary>
         <p>This permanently deletes your account, every ice report and photo you've posted, and your alerts. It can't be undone.</p>
@@ -149,6 +153,22 @@
         <button class="btn dangerbtn" id="delBtn" type="button" disabled>Delete my account</button>
       </details>
     </div>
+  </dialog>
+
+  <dialog id="resortDlg" class="glass dlg" aria-labelledby="resortTitle">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2 id="resortTitle">Get the Official badge</h2>
+    <p id="resortLead"></p>
+    <form id="resortForm" class="ed-form">
+      <label class="fl"><span>Business name</span><input id="resBiz" maxlength="100" required placeholder="Sunset Bay Resort"></label>
+      <label class="fl"><span>Your name</span><input id="resWho" maxlength="100" autocomplete="name"></label>
+      <label class="fl"><span>Business phone</span><input id="resPhone" maxlength="40" type="tel" autocomplete="tel"></label>
+      <label class="fl"><span>Website or Facebook page</span><input id="resWeb" maxlength="200" inputmode="url" placeholder="sunsetbayresort.com"></label>
+      <label class="fl"><span>Lakes you plow or serve</span><input id="resLakes" maxlength="300" placeholder="Mille Lacs, east side"></label>
+      <label class="fl"><span>Anything else (optional)</span><input id="resNote" maxlength="500"></label>
+      <p class="msg" id="resortMsg" role="status"></p>
+      <div class="btns"><button class="btn primary" id="resortSend" type="submit">Send request</button><button class="btn" type="button" data-close>Cancel</button></div>
+    </form>
   </dialog>
 
   <dialog id="nameDlg" class="glass dlg" aria-labelledby="nameTitle">

@@ -4,6 +4,7 @@ import { Protocol } from 'pmtiles';
 import { supabase } from './supabase.js';
 import * as markup from './markup.js';
 import * as editor from './editor.js';
+import * as resort from './resort.js';
 import './style.css';
 
 const $=s=>document.querySelector(s);
@@ -196,8 +197,8 @@ map.on('load',()=>{
   map.addSource('me',{type:'geojson',data:fc([])});
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
-  markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions});
-  editor.init(map,supabase,{needUser,toast,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
+  markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged});
+  editor.init(map,supabase,{needUser,toast,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false)});
   setSatellite(store.get('sat')==='on',false);
   syncStates();resize();draw();
@@ -523,6 +524,7 @@ function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false
 
 /* ---------- dialogs ---------- */
 document.querySelectorAll('dialog [data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));
+resort.init(supabase,{needUser,toast});
 
 /* ---------- sign-in, public name ---------- */
 let user=null,profile=null,afterSignIn=null;
@@ -536,7 +538,7 @@ function openAuth(why){
   const d=$('#authDlg');
   $('#authOut').hidden=!!user;$('#authIn').hidden=!user;
   $('#authTitle').textContent=why||'Sign in to IceBuddy';
-  if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();}
+  if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();resort.renderStatus();}
   if(!d.open){$('#authMsg').textContent='';if(!user&&!authEmailSent)authStep(false);}
   if(!d.open)d.showModal();
   if(!user&&$('#codeForm').hidden)setTimeout(()=>$('#authEmail').focus(),50);

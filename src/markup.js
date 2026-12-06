@@ -16,7 +16,10 @@ export const KINDS = {
   hazard: { name: 'Hazard' },
   area:   { name: 'Area' },
   label:  { name: 'Label' },
+  track:  { name: 'GPS track' },
 };
+export const PROBLEMS_MAKE_OLD = 3;   // this many "Problem here" since the last check greys it out early
+export const HIDE_DAYS = 150;          // others stop seeing it after about 5 months unchecked
 const VEHICLE = { walk: 'Walking only', atv: 'ATVs and sleds', car: 'Cars and light trucks', truck: 'Full-size trucks' };
 // Hazards and ridges keep their color when old: an old warning is better than a faded one.
 const KEEPS_COLOR = new Set(['hazard', 'ridge']);
@@ -72,7 +75,7 @@ const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 15, b];
 // Text stays small: readable up close, shrinking as you zoom out, gone below zoom 12.5.
 const TEXT_SIZE = ['interpolate', ['linear'], ['zoom'], 12.5, 9, 13.5, 10.5, 14.5, 12.5, 15.5, 14];
 const TEXT_OPACITY = ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13, 1];
-export const LAYERS = ['mk-area-fill', 'mk-area-line', 'mk-haz-fill', 'mk-haz-line', 'mk-trail', 'mk-road-case', 'mk-road', 'mk-road-old',
+export const LAYERS = ['mk-area-fill', 'mk-area-line', 'mk-haz-fill', 'mk-haz-line', 'mk-track', 'mk-trail', 'mk-road-case', 'mk-road', 'mk-road-old',
   'mk-bridge-line', 'mk-ridge', 'mk-closed', 'mk-icons', 'mk-icons-line', 'mk-line-text', 'mk-text'];
 const TAPPABLE = LAYERS.filter(l => l !== 'mk-road-case');
 
@@ -87,6 +90,8 @@ function addLayers(before) {
       paint: { 'fill-color': '#dc2626', 'fill-opacity': ['case', OLD, 0.14, 0.24] } });
   L({ id: 'mk-haz-line', type: 'line', filter: ['all', kindIs('hazard'), geomIs('Polygon')],
       paint: { 'line-color': '#dc2626', 'line-width': w(1.2, 2.5), 'line-dasharray': [2, 1.5], 'line-opacity': ['case', OLD, 0.6, 1] } });
+  L({ id: 'mk-track', type: 'line', filter: kindIs('track'), layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['case', OLD, '#9ca3af', '#7c3aed'], 'line-width': w(1.2, 3), 'line-opacity': 0.9 } });
   L({ id: 'mk-trail', type: 'line', filter: ['all', kindIs('trail'), OPEN], layout: { 'line-cap': 'butt' },
       paint: { 'line-color': ['case', OLD, '#9ca3af', '#f97316'], 'line-width': w(1.5, 4), 'line-dasharray': [2, 1.4] } });
   L({ id: 'mk-road-case', type: 'line', filter: ['all', kindIs('road'), OPEN], layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -122,9 +127,10 @@ function addLayers(before) {
 }
 
 /* ---------- data ---------- */
+// Old: not checked for 3 days, or several people said there's a problem since the last check.
+const isOld = m => days(Date.parse(m.verified_at)) >= FRESH_DAYS || (m.problems || 0) >= PROBLEMS_MAKE_OLD;
 function toFeature(m) {
-  const verified = Date.parse(m.verified_at), age = days(verified);
-  const props = { id: m.id, kind: m.kind, old: age >= FRESH_DAYS && !KEEPS_COLOR.has(m.kind), closed: m.status === 'closed' };
+  const props = { id: m.id, kind: m.kind, old: isOld(m) && !KEEPS_COLOR.has(m.kind), closed: m.status === 'closed' };
   if (m.name) props.name = m.name;
   return { type: 'Feature', id: undefined, properties: props, geometry: m.geojson };
 }
@@ -155,6 +161,8 @@ async function load(force = false) {
   if (popAt) { const m = items.find(x => x.id === popAt.id); m ? openPop(m, popAt.lngLat) : closePop(); }
 }
 export function reload() { loadedBox = null; load(true); }
+/* Your own saved markup on a lake (for "Everything's the same today"). */
+export const mineOn = lakeId => items.filter(m => m.mine && m.lake_id === lakeId && !String(m.id).startsWith('demo-'));
 
 /* ---------- popup ---------- */
 function whoLine(m) {
@@ -165,7 +173,7 @@ function whoLine(m) {
 function openPop(m, lngLat) {
   closePop(false);
   popAt = { id: m.id, lngLat };
-  const age = days(Date.parse(m.verified_at)), old = age >= FRESH_DAYS;
+  const age = days(Date.parse(m.verified_at)), old = isOld(m);
   const box = el('div', 'mkpop glass');
   const x = el('button', 'x', '×'); x.setAttribute('aria-label', 'Close'); x.onclick = () => closePop();
   const kind = el('div', 'k', KINDS[m.kind]?.name || m.kind);
@@ -175,16 +183,19 @@ function openPop(m, lngLat) {
   if (m.vehicle) box.append(el('div', 'l', VEHICLE[m.vehicle]));
   if (m.note) box.append(el('div', 'l', '“' + m.note + '”'));
   box.append(el('div', 'tag ' + (old ? 'old' : 'fresh'), (old ? 'Old · last checked ' : 'Checked ') + agoTxt(age)));
+  if ((m.problems || 0) >= PROBLEMS_MAKE_OLD) box.append(el('div', 'tag closed', `${m.problems} people reported a problem. Treat it as old.`));
   const who = whoLine(m); box.append(el('div', 'who ' + who.cls, who.txt));
   if (m.goods || m.problems) {
     const bits = []; if (m.goods) bits.push(`${m.goods} said still good`); if (m.problems) bits.push(`${m.problems} reported a problem since`);
     box.append(el('div', 'l', bits.join(' · ')));
   }
   if (m.visibility === 'private') box.append(el('div', 'tag priv', 'Private: only you can see this'));
+  else if (m.mine && age >= HIDE_DAYS) box.append(el('div', 'tag priv', 'From last season, so only you see it now. Tap Still good to share it again.'));
   const fake = String(m.id).startsWith('demo-');
   if (fake) box.append(el('div', 'tag demo', 'Demo markup, not real'));
   box.append(el('p', 'warn', 'Drawn by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   if (m.mine && !fake && opts.ownerActions) opts.ownerActions(m, box);
+  else if (!m.mine && opts.checkActions && m.visibility === 'public') opts.checkActions(m, box, fake);
   pop = new maplibregl.Marker({ element: box, anchor: 'bottom', offset: [0, -10] }).setLngLat(lngLat).addTo(map);
   box.addEventListener('click', e => e.stopPropagation());
 }

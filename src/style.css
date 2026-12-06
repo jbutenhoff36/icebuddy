@@ -348,3 +348,9 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
   body.editing #zoom{top:calc(var(--edh,0px) + 12px)}
   .ed-hint{font-size:12.5px}
 }
+/* GPS tracks, reconfirm-all and the resort badge link, under the kind chips. */
+.mkkey .sw.track,.ed-kind .sw.track{background:#7c3aed;height:4px}
+.ed-extras{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--rule);padding-top:9px}
+.ed-extras .ed-note.grow{min-width:140px}
+.btn.rec .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#dc2626;margin-right:6px;vertical-align:-1px}
+.ed-resort{align-self:flex-start;font-size:12px;padding:0}
