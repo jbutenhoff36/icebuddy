@@ -134,8 +134,8 @@ function show() {
   opts.onChange?.();
 }
 let loadT = 0, loadedBox = null, seq = 0;
+let demoList = [];
 async function load(force = false) {
-  if (demo) return;
   if (map.getZoom() < MIN_ZOOM - 0.5) return;
   const b = map.getBounds(), view = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   if (!force && loadedBox && view[0] >= loadedBox[0] && view[1] >= loadedBox[1] && view[2] <= loadedBox[2] && view[3] <= loadedBox[3]) return;
@@ -150,7 +150,8 @@ async function load(force = false) {
     if (!/markups_in|schema cache|does not exist/i.test(error.message || '')) console.warn('markup', error);
     return;
   }
-  loadedBox = box; items = data; show();
+  // On the demo page, real markup (including what you just saved) shows alongside the made-up layout.
+  loadedBox = box; items = demo ? [...demoList, ...data] : data; show();
   if (popAt) { const m = items.find(x => x.id === popAt.id); m ? openPop(m, popAt.lngLat) : closePop(); }
 }
 export function reload() { loadedBox = null; load(true); }
@@ -180,9 +181,10 @@ function openPop(m, lngLat) {
     box.append(el('div', 'l', bits.join(' · ')));
   }
   if (m.visibility === 'private') box.append(el('div', 'tag priv', 'Private: only you can see this'));
-  if (demo) box.append(el('div', 'tag demo', 'Demo markup, not real'));
+  const fake = String(m.id).startsWith('demo-');
+  if (fake) box.append(el('div', 'tag demo', 'Demo markup, not real'));
   box.append(el('p', 'warn', 'Drawn by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
-  if (m.mine && !demo && opts.ownerActions) opts.ownerActions(m, box);
+  if (m.mine && !fake && opts.ownerActions) opts.ownerActions(m, box);
   pop = new maplibregl.Marker({ element: box, anchor: 'bottom', offset: [0, -10] }).setLngLat(lngLat).addTo(map);
   box.addEventListener('click', e => e.stopPropagation());
 }
@@ -244,12 +246,11 @@ export function init(m, sb, userFn, options = {}) {
   // Under the "me" dot, above the lakes.
   addLayers(map.getLayer('me-acc') ? 'me-acc' : undefined);
   if (demo) {
-    items = demoItems(); show();
+    items = demoList = demoItems(); show();
     if (!options.skipDemoFly) map.jumpTo({ center: [-93.662, 46.172], zoom: 13.2 });
-  } else {
-    let t; map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => load(), 250); });
-    load();
-    supabase.auth.onAuthStateChange(() => reload());
   }
+  let t; map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => load(), 250); });
+  load();
+  supabase.auth.onAuthStateChange(() => reload());
 }
 export const isDemo = () => demo;
