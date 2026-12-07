@@ -134,10 +134,17 @@ function toFeature(m) {
   if (m.name) props.name = m.name;
   return { type: 'Feature', id: undefined, properties: props, geometry: m.geojson };
 }
-function show() {
-  map.getSource('mk')?.setData(fc(items.map(toFeature)));
+// The shape being drawn in the editor, shown in its real style (and the saved copy hidden while it's edited).
+let draft = null, draftHide = null;
+export function setDraft(f, hideId = null) {
+  if (!f && !draft && !draftHide) return;
+  draft = f; draftHide = hideId; show(false);
+}
+function show(notify = true) {
+  const list = draftHide ? items.filter(m => m.id !== draftHide) : items;
+  map.getSource('mk')?.setData(fc(draft ? [...list.map(toFeature), draft] : list.map(toFeature)));
   const key = document.getElementById('mkKey'); if (key) key.hidden = !items.length;
-  opts.onChange?.();
+  if (notify) opts.onChange?.();
 }
 let loadT = 0, loadedBox = null, seq = 0;
 let demoList = [];
