@@ -524,7 +524,7 @@ function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false
 
 /* ---------- dialogs ---------- */
 document.querySelectorAll('dialog [data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));
-resort.init(supabase,{needUser,toast});
+resort.init(supabase,{needUser,toast,onOfficialChange:()=>markup.reload()});
 
 /* ---------- sign-in, public name ---------- */
 let user=null,profile=null,afterSignIn=null;
