@@ -334,7 +334,8 @@ body.adding #rp.peek{display:none}
 .ed-form select{height:40px;border-radius:9px;border:1px solid var(--rule);background:var(--panel);padding:0 10px;color:var(--ink);font-size:14px}
 .ed-vis{max-width:240px}
 .ed-vis button{height:36px;font-size:13px}
-.ed-msg{margin:0;font-size:13px;color:#b91c1c;min-height:0}
+.ed-msg{margin:0;font-size:13px;color:var(--accent);font-weight:500;min-height:0}
+.ed-msg.err{color:#b91c1c}
 .ed-msg:empty{display:none}
 body.editing #panel,body.editing #legend,body.editing #fc,body.editing #pop,body.editing #tip,body.editing #mode{display:none!important}
 body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))}
