@@ -354,3 +354,26 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
 .ed-extras .ed-note.grow{min-width:140px}
 .btn.rec .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#dc2626;margin-right:6px;vertical-align:-1px}
 .ed-resort{align-self:flex-start;font-size:12px;padding:0}
+
+/* safety notice, Report this, admin review */
+.dlg ul.safety{margin:0 0 12px;padding-left:20px;line-height:1.5;color:var(--ink-2)}
+.dlg ul.safety li{margin-bottom:4px}
+.dlg .fine{font-size:12px;color:var(--ink-3)}
+#safetyOk{width:100%;justify-content:center;white-space:normal;height:auto;min-height:44px;padding:8px 14px}
+.safewarn{font-size:12px;line-height:1.4;color:#8a4b00;background:rgba(245,165,36,.14);border-radius:8px;padding:6px 9px;margin:8px 0}
+.safewarn a{color:inherit}
+#pop .warn,.mkpop .warn{font-size:11px;color:var(--ink-3);margin:8px 0 0;line-height:1.35}
+.flaglink{display:block;margin-top:6px;font-size:12px;color:var(--ink-3);background:none;border:0;padding:4px 0;cursor:pointer;text-decoration:underline}
+#flagReasons{display:grid;gap:2px;margin:0 0 10px}
+#flagReasons .reason{display:flex;align-items:center;gap:8px;min-height:36px;font-size:14px;cursor:pointer}
+#flagReasons input{width:18px;height:18px}
+.dlg.wide{width:min(560px,calc(100% - 32px))}
+.modlist{list-style:none;margin:0;padding:0;max-height:60vh;overflow:auto}
+.moditem{border-top:1px solid var(--rule);padding:10px 0}
+.moditem .mk{font-size:12px;font-weight:600;color:var(--ink-3)}
+.moditem .ms{font-size:14px;margin:2px 0;overflow-wrap:anywhere}
+.moditem .mn{font-size:13px;color:var(--ink-2);font-style:italic;overflow-wrap:anywhere}
+.moditem .mp{max-width:160px;max-height:120px;border-radius:8px;margin:6px 0;display:block}
+.moditem .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .safewarn{color:#ffcf8a}}
+:root[data-theme=dark] .safewarn{color:#ffcf8a}

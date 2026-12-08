@@ -146,6 +146,7 @@
       <h3>Resort or business</h3>
       <p id="resortStatus" class="sub">Resorts, outfitters and plow crews can get an Official badge on their markup.</p>
       <div class="btns"><button class="btn" id="acctResort" type="button">Get the Official badge</button></div>
+      <div id="adminRow" hidden><h3>Admin</h3><div class="btns"><button class="btn" id="acctMod" type="button">Review flagged posts</button></div></div>
       <div class="btns"><button class="btn" id="signOut">Sign out</button></div>
       <details class="danger"><summary>Delete my account</summary>
         <p>This permanently deletes your account, every ice report and photo you've posted, and your alerts. It can't be undone.</p>
@@ -153,6 +154,38 @@
         <button class="btn dangerbtn" id="delBtn" type="button" disabled>Delete my account</button>
       </details>
     </div>
+  </dialog>
+
+  <dialog id="safetyDlg" class="glass dlg" aria-labelledby="safetyTitle">
+    <h2 id="safetyTitle">Before you head out</h2>
+    <p><b>No ice is ever guaranteed safe.</b> Thickness can change within a few feet and within hours. Reports here come from other people, can be wrong or out of date, and only describe one spot at one moment.</p>
+    <ul class="safety">
+      <li>Check the ice yourself as you go, every time.</li>
+      <li>Carry ice picks, a spud bar and a throw rope. Wear a float coat or life jacket.</li>
+      <li>Follow the <a href="https://www.dnr.state.mn.us/safety/ice/index.html" target="_blank" rel="noopener">Minnesota DNR ice safety guidelines</a>. In an emergency, call 911.</li>
+    </ul>
+    <p class="fine">By using IceBuddy you agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms</a>.</p>
+    <div class="btns"><button class="btn primary" id="safetyOk" type="button">I understand ice is never guaranteed safe</button></div>
+  </dialog>
+
+  <dialog id="flagDlg" class="glass dlg" aria-labelledby="flagTitle">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2 id="flagTitle">Report this</h2>
+    <p id="flagLead">Tell us what's wrong. If several people report the same post, it's hidden until we review it.</p>
+    <form id="flagForm">
+      <div class="reasons" id="flagReasons"></div>
+      <label class="fl">Details (optional)<input id="flagNote" maxlength="200" placeholder="Anything that helps us check it"></label>
+      <p class="msg" id="flagMsg" role="status"></p>
+      <div class="btns"><button class="btn primary" id="flagSend" type="submit">Send report</button><button class="btn" type="button" data-close>Cancel</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="modDlg" class="glass dlg wide" aria-labelledby="modTitle">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2 id="modTitle">Flagged posts</h2>
+    <p class="sub">Hide keeps it off the map. Restore shows it again. Both clear the flags.</p>
+    <ul id="modList" class="modlist"></ul>
+    <p class="msg" id="modMsg" role="status"></p>
   </dialog>
 
   <dialog id="resortDlg" class="glass dlg" aria-labelledby="resortTitle">
@@ -208,6 +241,7 @@
       <label>Snow on top<span><input class="num" id="addSnow" type="number" min="0" max="48" step="0.5" placeholder="?" inputmode="decimal"> in</span></label>
       <label>Ice type<select id="addIce"><option value="">Not sure</option><option value="clear">Clear</option><option value="white">White / snow ice</option><option value="mixed">Clear under white</option></select></label>
     </div>
+    <p class="safewarn">Your report helps others, but it never makes the ice safe. Keep checking as you go.</p>
     <label class="fl">Note (optional)<input id="addNote" maxlength="140" placeholder="Pressure ridge by the north point, slush near shore…"></label>
     <div class="photo"><label class="btn" for="addPhoto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3l2-3h8l2 3h3v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span id="photoLbl">Add a photo</span></label>
       <input id="addPhoto" type="file" accept="image/*" hidden><img id="photoPrev" alt="" hidden><button class="link" id="photoDel" hidden>Remove</button></div>

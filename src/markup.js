@@ -196,6 +196,10 @@ function openPop(m, lngLat) {
   box.append(el('p', 'warn', 'Drawn by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   if (m.mine && !fake && opts.ownerActions) opts.ownerActions(m, box);
   else if (!m.mine && opts.checkActions && m.visibility === 'public') opts.checkActions(m, box, fake);
+  if (!m.mine && !fake && opts.flag) {
+    const f = el('button', 'link flaglink', 'Report this'); f.type = 'button';
+    f.onclick = () => opts.flag(m.id); box.append(f);
+  }
   pop = new maplibregl.Marker({ element: box, anchor: 'bottom', offset: [0, -10] }).setLngLat(lngLat).addTo(map);
   box.addEventListener('click', e => e.stopPropagation());
 }

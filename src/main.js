@@ -116,7 +116,7 @@ function rangeTxt(){
 }
 async function loadReports(){
   if(live())setRange(range.mode);
-  let q=supabase.from('readings_history').select('id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes')
+  let q=supabase.from('readings_history').select('id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes,hidden_at')
     .gte('observed_at',new Date(range.from).toISOString());
   // "Current" and "Last 7 days" run up to the present, so a report saved after the page loaded still shows.
   if(!live())q=q.lte('observed_at',new Date(range.to).toISOString());
@@ -126,14 +126,14 @@ async function loadReports(){
   histRef=data.length?Math.max(...data.map(r=>Date.parse(r.observed_at))):Math.min(Date.now(),range.to);
   const ref=refT();
   reports=data.map(r=>({id:r.id,lake:r.lake_id,user:r.user_id,lon:r.lon,lat:r.lat,inches:+r.inches,snow:r.snow_inches==null?null:+r.snow_inches,
-    ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
+    ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,mod:!!r.hidden_at,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
 }
 const recency=h=>Math.exp(-h/96);
 /* Trust: how much a report counts toward the lake average, on top of recency.
    Same numbers as supabase/functions/notify-alerts. */
 const TRUST={hidden:0,confirmed:1.25,flagged:0.25,disputed:0.5,normal:1};
 function trustOf(r){
-  if(r.d>=3&&r.d>r.c)return 'hidden';
+  if(r.mod||(r.d>=3&&r.d>r.c))return 'hidden';
   if(r.c>r.d)return 'confirmed';
   if(r.flag)return 'flagged';
   if(r.d>r.c)return 'disputed';
@@ -197,7 +197,7 @@ map.on('load',()=>{
   map.addSource('me',{type:'geojson',data:fc([])});
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
-  markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged});
+  markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id)});
   editor.init(map,supabase,{needUser,toast,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false)});
   setSatellite(store.get('sat')==='on',false);
@@ -347,6 +347,9 @@ function lakeRow(l,detail){
     if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,'Reports'));
       d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));}
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.`));
+    const w=el('p','safewarn');w.append('No ice is guaranteed safe. Reports can be wrong or old. ');
+    const a=el('a',null,'DNR ice safety');a.href='https://www.dnr.state.mn.us/safety/ice/index.html';a.target='_blank';a.rel='noopener';
+    a.addEventListener('click',ev=>ev.stopPropagation());w.append(a);d.append(w);
     li.append(d);
   }
   li.addEventListener('click',()=>selectLake(l.id,true));
@@ -506,7 +509,7 @@ function showPop(r){popFor=r;pop.replaceChildren();
   const badge={confirmed:`✓ Confirmed by ${r.c} ${r.c===1?'person':'people'}`,
     flagged:r.flag==='outlier'?'Unconfirmed: far from other recent reports here':'Unconfirmed: one of many reports posted quickly. If you know this is a real survey (a guide or resort, say), vouch for it.',
     disputed:`${r.d} ${r.d===1?'person says':'people say'} this doesn’t match`,
-    hidden:'Hidden: several people said this doesn’t match'}[t];
+    hidden:r.mod?'Hidden while we review reports about it. Only you can see it.':'Hidden: several people said this doesn’t match'}[t];
   if(badge){const b=el('div','trust '+t,badge);if(t!=='confirmed'&&t!=='hidden')b.title='Counts for less in the lake average until someone confirms it.';pop.append(b);}
   if(!mine){const row=el('div','votes');
     const batch=t==='flagged'&&r.flag==='burst';
@@ -516,7 +519,9 @@ function showPop(r){popFor=r;pop.replaceChildren();
     pop.append(row);}
   if(r.photo){const url=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;
     const a=el('a','pphoto');a.href=url;a.target='_blank';a.rel='noopener';const im=new Image();im.src=url;im.alt='Photo of the ice with this report';im.loading='lazy';a.append(im);pop.append(a);}
+  pop.append(el('p','warn','Posted by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   if(user&&r.user===user.id){const d=el('button','btn','Delete my reading');d.style.marginTop='8px';d.onclick=()=>deleteReading(r);pop.append(d);}
+  else{const f=el('button','link flaglink','Report this');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pop.append(f);}
   pop.hidden=false;placePop();}
 function hidePop(){popFor=null;pop.hidden=true;}
 let adding=false;
@@ -538,7 +543,7 @@ function openAuth(why){
   const d=$('#authDlg');
   $('#authOut').hidden=!!user;$('#authIn').hidden=!user;
   $('#authTitle').textContent=why||'Sign in to IceBuddy';
-  if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();resort.renderStatus();}
+  if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();resort.renderStatus();$('#adminRow').hidden=!isAdmin;}
   if(!d.open){$('#authMsg').textContent='';if(!user&&!authEmailSent)authStep(false);}
   if(!d.open)d.showModal();
   if(!user&&$('#codeForm').hidden)setTimeout(()=>$('#authEmail').focus(),50);
@@ -622,11 +627,11 @@ async function loadProfile(){
 supabase.auth.onAuthStateChange((ev,session)=>{
   const was=user?.id;user=session?.user??null;
   setTimeout(async()=>{   // never await Supabase inside this callback
-    if(user&&user.id!==was){await loadProfile();await loadVotes();renderAuth();
+    if(user&&user.id!==was){await loadProfile();await loadVotes();await loadAdmin();renderAuth();
       if($('#authDlg').open)$('#authDlg').close();
       if(!profile.asked_name){$('#nameMsg').textContent='';$('#nameDlg').showModal();return;}
       const f=afterSignIn;afterSignIn=null;f&&f();}
-    if(!user){profile=null;myVotes=new Map();renderAuth();}
+    if(!user){profile=null;myVotes=new Map();isAdmin=false;renderAuth();}
     if(popFor)showPop(popFor);
   },0);
 });
@@ -782,6 +787,74 @@ map.on('click',async e=>{
   if(f)selectLake(f.properties.id,false,f.properties);else clearSel();
 });
 
+/* ---------- safety notice, Report this, admin review ---------- */
+const SAFETY_KEY='ib-safety-v1';
+function safetyCheck(){
+  let ok=false;try{ok=localStorage.getItem(SAFETY_KEY)==='yes';}catch(e){}
+  if(!ok)$('#safetyDlg').showModal();
+}
+$('#safetyOk').addEventListener('click',()=>{try{localStorage.setItem(SAFETY_KEY,'yes');}catch(e){}$('#safetyDlg').close();});
+$('#safetyDlg').addEventListener('cancel',e=>e.preventDefault());
+
+const REASONS={
+  reading:[['wrong','Wrong or made up'],['dangerous','Could put someone in danger'],['photo','Bad photo'],['offensive','Offensive note'],['spam','Spam or an ad'],['other','Something else']],
+  markup:[['wrong','Wrong or out of date'],['dangerous','Could put someone in danger'],['offensive','Offensive'],['spam','Spam or an ad'],['private','Private property or personal info'],['other','Something else']],
+  name:[['offensive','Offensive name'],['private','Personal info'],['spam','Spam or an ad']]};
+let flagFor=null;
+function openFlag(kind,target,nameOf){
+  needUser('Sign in to report a post',()=>{
+    flagFor={kind,target,nameOf};
+    const box=$('#flagReasons');box.replaceChildren();
+    const opts=[...REASONS[kind]];if(nameOf)opts.push(['name','The person’s name is offensive']);
+    opts.forEach(([v,t],i)=>{const lab=el('label','reason');const inp=document.createElement('input');inp.type='radio';inp.name='flagReason';inp.value=v;if(!i)inp.checked=true;lab.append(inp,' '+t);box.append(lab);});
+    $('#flagNote').value='';$('#flagMsg').textContent='';$('#flagSend').disabled=false;
+    $('#flagDlg').showModal();
+  });
+}
+$('#flagForm').addEventListener('submit',async e=>{
+  e.preventDefault();if(!flagFor)return;
+  const v=new FormData(e.target).get('flagReason');
+  const row=v==='name'?{kind:'name',target:flagFor.nameOf,reason:'offensive'}:{kind:flagFor.kind,target:flagFor.target,reason:v};
+  row.note=$('#flagNote').value.trim()||null;
+  $('#flagSend').disabled=true;
+  const {error}=await supabase.from('flags').insert(row);
+  $('#flagSend').disabled=false;
+  if(error&&error.code==='23505'){$('#flagDlg').close();toast('You already reported this. Thanks.');return;}
+  if(error){$('#flagMsg').textContent='Couldn’t send that: '+error.message;return;}
+  $('#flagDlg').close();toast('Thanks. We’ll take a look.',3500);
+});
+
+let isAdmin=false;
+async function loadAdmin(){isAdmin=false;if(!user)return;const {data}=await supabase.rpc('is_admin');isAdmin=data===true;}
+async function openMod(){
+  const list=$('#modList'),msg=$('#modMsg');list.replaceChildren();msg.textContent='Loading…';
+  if(!$('#modDlg').open)$('#modDlg').showModal();
+  const {data,error}=await supabase.rpc('mod_queue');
+  if(error){msg.textContent='Couldn’t load flags: '+error.message;return;}
+  msg.textContent=data.length?'':'Nothing is flagged right now.';
+  const KIND={reading:'Ice report',markup:'Markup',name:'Public name'};
+  for(const f of data){
+    const li=el('li','moditem');
+    li.append(el('div','mk',`${KIND[f.kind]} · ${f.flags} ${f.flags===1?'flag':'flags'} · ${f.reasons}${f.hidden?' · hidden now':''}`));
+    li.append(el('div','ms',f.summary||'(already deleted)'));
+    if(f.notes)li.append(el('div','mn','“'+f.notes+'”'));
+    if(f.photo_path){const im=new Image();im.src=supabase.storage.from('photos').getPublicUrl(f.photo_path).data.publicUrl;im.alt='Photo with the report';im.loading='lazy';im.className='mp';li.append(im);}
+    const row=el('div','btns');
+    const act=(txt,a,cls)=>{const b=el('button','btn sm'+(cls?' '+cls:''),txt);b.type='button';b.onclick=async()=>{
+      if(a==='delete'&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to delete for good';return;}
+      row.querySelectorAll('button').forEach(x=>x.disabled=true);
+      const {error}=await supabase.rpc('mod_act',{p_kind:f.kind,p_target:f.target,p_action:a});
+      if(error){toast('Couldn’t do that: '+error.message);row.querySelectorAll('button').forEach(x=>x.disabled=false);return;}
+      li.remove();if(!list.children.length)msg.textContent='Nothing is flagged right now.';
+      toast({hide:'Hidden.',restore:'Restored.',delete:'Deleted.'}[a]);refresh();markup.reload();};return b;};
+    if(f.lon!=null){const g=el('button','btn sm','Show on map');g.type='button';g.onclick=()=>{$('#modDlg').close();$('#authDlg').open&&$('#authDlg').close();map.flyTo({center:[f.lon,f.lat],zoom:15});};row.append(g);}
+    row.append(act('Hide','hide'),act('Restore','restore'));
+    if(f.kind!=='name')row.append(act('Delete','delete','dangerbtn'));
+    li.append(row);list.append(li);
+  }
+}
+$('#acctMod').addEventListener('click',openMod);
+
 /* ---------- confirm / dispute ---------- */
 let myVotes=new Map();
 async function loadVotes(){
@@ -918,7 +991,8 @@ if(linkQ.has('code')||linkQ.has('error_description')){
   history.replaceState(null,'',location.pathname+(linkQ.get('lake')?'?lake='+encodeURIComponent(linkQ.get('lake')):''));
 }
 setRange('now');
-await Promise.all([loadReports(),loadProfile().then(loadAlerts),loadVotes()]);renderAuth();stats();
+await Promise.all([loadReports(),loadProfile().then(loadAlerts),loadVotes(),loadAdmin()]);renderAuth();stats();
+safetyCheck();
 await mapLoaded;
 await loadGeoms(reported());
 syncStates();renderList();draw();
