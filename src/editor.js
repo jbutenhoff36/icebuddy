@@ -224,20 +224,22 @@ function details() {
   setVis(vis);
   const vl = el('div', 'fl'); vl.append(el('span', null, 'Who can see it'), seg); f.append(vl, visTxt);
   const msg = el('p', 'ed-msg'); msg.setAttribute('role', 'status');
+  // Progress shows in blue; only real problems are red.
+  const say = (t, err = false) => { msg.textContent = t; msg.classList.toggle('err', err); };
   const row = el('div', 'ed-row');
   row.append(btn('Back', '', () => { st.step = 'draw'; render(); }), el('span', 'grow'));
   const save = el('button', 'btn primary', m ? 'Save changes' : 'Save'); save.type = 'submit'; row.append(save);
   f.append(msg, row);
   f.onsubmit = async e => {
     e.preventDefault();
-    if (st.kind === 'label' && !name.value.trim()) { msg.textContent = 'Type the text for the label.'; name.focus(); return; }
-    save.disabled = true; msg.textContent = 'Saving…';
+    if (st.kind === 'label' && !name.value.trim()) { say('Type the text for the label.', true); name.focus(); return; }
+    save.disabled = true; say('Saving…');
     const row = { kind: st.kind, geom: ewkt(g), name: name.value.trim() || null, note: note.value.trim() || null,
                   vehicle: veh?.value || null, visibility: vis };
     const q = m ? supabase.from('markups').update(row).eq('id', m.id) : supabase.from('markups').insert(row);
     const { error } = await q;
     save.disabled = false;
-    if (error) { msg.textContent = friendly(error); return; }
+    if (error) { say(friendly(error), true); return; }
     o.toast(m ? 'Saved your changes.' : `${TOOL[st.kind].label} saved${vis === 'private' ? ' (only you can see it)' : ''}.`);
     markup.reload();
     if (m) close();
