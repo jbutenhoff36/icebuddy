@@ -17,16 +17,19 @@ create or replace function public.is_admin() returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from private.admins a where a.user_id = auth.uid())
 $$;
-grant execute on function public.is_admin() to anon, authenticated;
+grant execute on function public.is_admin() to authenticated;
 
 -- 2. Hidden posts ---------------------------------------------------------------
 alter table public.readings add column if not exists hidden_at timestamptz;
 alter table public.markups  add column if not exists hidden_at timestamptz;
 
--- People see everything that isn't hidden, plus their own posts. Admins see everything.
+-- Everyone sees reports that aren't hidden. Signed-in people also see their own hidden ones,
+-- and admins see all. Two policies so signed-out visitors never call is_admin(), which they can't run.
 drop policy if exists "Readings are public" on public.readings;
-create policy "Readings are public" on public.readings for select
-  using (hidden_at is null or user_id = (select auth.uid()) or (select public.is_admin()));
+create policy "Readings are public" on public.readings for select using (hidden_at is null);
+drop policy if exists "See own and admin readings" on public.readings;
+create policy "See own and admin readings" on public.readings for select to authenticated
+  using (user_id = (select auth.uid()) or (select public.is_admin()));
 
 drop policy if exists "See public and own markup" on public.markups;
 create policy "See public and own markup" on public.markups for select
