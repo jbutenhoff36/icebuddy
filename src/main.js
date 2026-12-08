@@ -529,7 +529,7 @@ function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false
 
 /* ---------- dialogs ---------- */
 document.querySelectorAll('dialog [data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));
-resort.init(supabase,{needUser,toast});
+resort.init(supabase,{needUser,toast,onOfficialChange:()=>markup.reload()});
 
 /* ---------- sign-in, public name ---------- */
 let user=null,profile=null,afterSignIn=null;
@@ -543,7 +543,7 @@ function openAuth(why){
   const d=$('#authDlg');
   $('#authOut').hidden=!!user;$('#authIn').hidden=!user;
   $('#authTitle').textContent=why||'Sign in to IceBuddy';
-  if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();resort.renderStatus();$('#adminRow').hidden=!isAdmin;}
+  if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();resort.renderStatus();}
   if(!d.open){$('#authMsg').textContent='';if(!user&&!authEmailSent)authStep(false);}
   if(!d.open)d.showModal();
   if(!user&&$('#codeForm').hidden)setTimeout(()=>$('#authEmail').focus(),50);

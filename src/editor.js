@@ -71,14 +71,19 @@ function addLayers() {
   map.addLayer({ id: 'ed-here', type: 'circle', source: 'ed', filter: ['==', ['get', 'r'], 'here'],
     paint: { 'circle-radius': 8, 'circle-color': '#2563eb', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'ed-vtx', type: 'circle', source: 'ed', filter: ['==', ['get', 'r'], 'vtx'],
-    paint: { 'circle-radius': ['case', ['get', 'sel'], 10, ['get', 'sm'], 4.5, 8], 'circle-color': ['case', ['get', 'sel'], accent, '#fff'],
+    // A single spot (hazard, label, bridge spot) gets a hollow ring around its icon so the icon stays visible.
+    paint: { 'circle-radius': ['case', ['get', 'ring'], 18, ['get', 'sel'], 10, ['get', 'sm'], 4.5, 8],
+             'circle-color': ['case', ['get', 'ring'], 'rgba(0,0,0,0)', ['get', 'sel'], accent, '#fff'],
              'circle-stroke-color': accent, 'circle-stroke-width': 3 } });
 }
 function render() {
-  if (!st) { map.getSource('ed')?.setData(fc([])); return; }
-  if (st.step === 'rec') return renderRec();
+  if (!st) { map.getSource('ed')?.setData(fc([])); markup.setDraft(null); return; }
+  if (st.step === 'rec') { markup.setDraft(null); return renderRec(); }
   const f = [], g = draftGeom(), p = st.pts;
-  if (g && g.type !== 'Point') f.push({ type: 'Feature', properties: { r: 'shape' }, geometry: g });
+  // Show the drawing in the chosen tool's own style (road, trail, hazard...), exactly as it will look saved.
+  markup.setDraft(g && st.kind ? { type: 'Feature', geometry: g,
+    properties: { id: 'draft', kind: st.kind, old: false, closed: false, ...(st.kind === 'label' ? { name: 'Label' } : {}) } } : null,
+    st.editing?.id || null);
   // Half-way handles: tap one to add a point there.
   if (st.shape !== 'point' && !st.gps && !(st.kind === 'bridge' && p.length < 2)) {
     const n = st.shape === 'poly' && p.length >= 3 ? p.length : p.length - 1;
@@ -87,7 +92,7 @@ function render() {
       f.push({ type: 'Feature', properties: { r: 'mid', i }, geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } });
     }
   }
-  p.forEach((c, i) => f.push({ type: 'Feature', properties: { r: 'vtx', i, sel: i === st.sel, sm: !!st.gps }, geometry: { type: 'Point', coordinates: c } }));
+  p.forEach((c, i) => f.push({ type: 'Feature', properties: { r: 'vtx', i, sel: i === st.sel, sm: !!st.gps, ring: g?.type === 'Point' }, geometry: { type: 'Point', coordinates: c } }));
   map.getSource('ed').setData(fc(f));
   drawBar();
 }
@@ -219,20 +224,22 @@ function details() {
   setVis(vis);
   const vl = el('div', 'fl'); vl.append(el('span', null, 'Who can see it'), seg); f.append(vl, visTxt);
   const msg = el('p', 'ed-msg'); msg.setAttribute('role', 'status');
+  // Progress shows in blue; only real problems are red.
+  const say = (t, err = false) => { msg.textContent = t; msg.classList.toggle('err', err); };
   const row = el('div', 'ed-row');
   row.append(btn('Back', '', () => { st.step = 'draw'; render(); }), el('span', 'grow'));
   const save = el('button', 'btn primary', m ? 'Save changes' : 'Save'); save.type = 'submit'; row.append(save);
   f.append(msg, row);
   f.onsubmit = async e => {
     e.preventDefault();
-    if (st.kind === 'label' && !name.value.trim()) { msg.textContent = 'Type the text for the label.'; name.focus(); return; }
-    save.disabled = true; msg.textContent = 'Saving…';
+    if (st.kind === 'label' && !name.value.trim()) { say('Type the text for the label.', true); name.focus(); return; }
+    save.disabled = true; say('Saving…');
     const row = { kind: st.kind, geom: ewkt(g), name: name.value.trim() || null, note: note.value.trim() || null,
                   vehicle: veh?.value || null, visibility: vis };
     const q = m ? supabase.from('markups').update(row).eq('id', m.id) : supabase.from('markups').insert(row);
     const { error } = await q;
     save.disabled = false;
-    if (error) { msg.textContent = friendly(error); return; }
+    if (error) { say(friendly(error), true); return; }
     o.toast(m ? 'Saved your changes.' : `${TOOL[st.kind].label} saved${vis === 'private' ? ' (only you can see it)' : ''}.`);
     markup.reload();
     if (m) close();

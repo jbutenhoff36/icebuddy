@@ -334,7 +334,8 @@ body.adding #rp.peek{display:none}
 .ed-form select{height:40px;border-radius:9px;border:1px solid var(--rule);background:var(--panel);padding:0 10px;color:var(--ink);font-size:14px}
 .ed-vis{max-width:240px}
 .ed-vis button{height:36px;font-size:13px}
-.ed-msg{margin:0;font-size:13px;color:#b91c1c;min-height:0}
+.ed-msg{margin:0;font-size:13px;color:var(--accent);font-weight:500;min-height:0}
+.ed-msg.err{color:#b91c1c}
 .ed-msg:empty{display:none}
 body.editing #panel,body.editing #legend,body.editing #fc,body.editing #pop,body.editing #tip,body.editing #mode{display:none!important}
 body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))}
@@ -377,3 +378,14 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
 .moditem .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .safewarn{color:#ffcf8a}}
 :root[data-theme=dark] .safewarn{color:#ffcf8a}
+/* Admin: resort request review */
+#adminDlg{width:min(560px,calc(100vw - 24px))}
+.adminlist{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow:auto}
+.adminlist li{border:1px solid var(--rule);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.adminlist li.empty{border:0;color:var(--ink-3);padding:0}
+.adminlist b{font-size:15px}
+.adminlist .meta{color:var(--ink-3);font-size:12px}
+.adminlist .st{align-self:flex-start;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--hover)}
+.adminlist .st.approved{background:#dcfce7;color:#166534}
+.adminlist .st.declined{background:#fee2e2;color:#991b1b}
+.adminlist .btns{margin-top:6px}

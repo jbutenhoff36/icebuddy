@@ -146,7 +146,11 @@
       <h3>Resort or business</h3>
       <p id="resortStatus" class="sub">Resorts, outfitters and plow crews can get an Official badge on their markup.</p>
       <div class="btns"><button class="btn" id="acctResort" type="button">Get the Official badge</button></div>
-      <div id="adminRow" hidden><h3>Admin</h3><div class="btns"><button class="btn" id="acctMod" type="button">Review flagged posts</button></div></div>
+      <div id="adminBox" hidden>
+        <h3>Admin</h3>
+        <p class="sub" id="adminSum">Official badge requests from resorts.</p>
+        <div class="btns"><button class="btn primary" id="adminOpen" type="button">Review resort requests</button><button class="btn" id="acctMod" type="button">Review flagged posts</button></div>
+      </div>
       <div class="btns"><button class="btn" id="signOut">Sign out</button></div>
       <details class="danger"><summary>Delete my account</summary>
         <p>This permanently deletes your account, every ice report and photo you've posted, and your alerts. It can't be undone.</p>
@@ -202,6 +206,14 @@
       <p class="msg" id="resortMsg" role="status"></p>
       <div class="btns"><button class="btn primary" id="resortSend" type="submit">Send request</button><button class="btn" type="button" data-close>Cancel</button></div>
     </form>
+  </dialog>
+
+  <dialog id="adminDlg" class="glass dlg" aria-labelledby="adminTitle">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2 id="adminTitle">Resort requests</h2>
+    <p class="sub">Approve a request once you've checked the business is real (call the number or check the website). Approving puts "Official resort markup" and their business name on everything they've drawn.</p>
+    <ul id="adminList" class="adminlist"></ul>
+    <p class="msg" id="adminMsg" role="status"></p>
   </dialog>
 
   <dialog id="nameDlg" class="glass dlg" aria-labelledby="nameTitle">

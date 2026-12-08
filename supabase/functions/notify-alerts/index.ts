@@ -59,10 +59,10 @@ Deno.serve(async (req) => {
   const before = average((recent ?? []).filter((x) => x.id !== r.id));
   let sent = 0;
   for (const a of alerts ?? []) {
-    if (a.user_id === r.user_id) continue; // don't alert people about their own report
     const t = Number(a.inches);
     let body = "";
     if (a.metric === "any") {
+      if (a.user_id === r.user_id) continue; // a "new report" alert about your own report is just noise
       const cool = a.last_sent_at && Date.now() - Date.parse(a.last_sent_at) < 6 * 3.6e6;
       // unconfirmed outliers and batch reports don't trigger "any report" alerts
       if (cool || r.flag || !meets(Number(r.inches), a.op, t)) continue;
