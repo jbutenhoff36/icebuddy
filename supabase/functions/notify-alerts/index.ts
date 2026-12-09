@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
   if (!r) return json(404, { error: "no such reading" });
   const [{ data: lake }, { data: recent }, { data: alerts }] = await Promise.all([
     db.from("lakes").select("name").eq("id", r.lake_id).single(),
-    db.from("readings").select("id,inches,observed_at,flag,confirms,disputes").eq("lake_id", r.lake_id).gt("observed_at", new Date(Date.now() - 30 * 864e5).toISOString()),
+    db.from("readings").select("id,inches,observed_at,flag,confirms,disputes").eq("lake_id", r.lake_id).is("hidden_at", null).gt("observed_at", new Date(Date.now() - 30 * 864e5).toISOString()),
     db.from("alerts").select("id,user_id,metric,op,inches,last_sent_at").eq("lake_id", r.lake_id).eq("active", true),
   ]);
   const name = lake?.name || "a lake you follow";
