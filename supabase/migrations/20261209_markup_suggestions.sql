@@ -95,3 +95,53 @@ drop policy if exists "Send resort request" on public.resort_requests;
 create policy "Send resort request" on public.resort_requests for insert to authenticated
   with check (user_id = (select auth.uid()) and status = 'pending' and decided_at is null
               and char_length(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g')) >= 10);
+
+-- Admin override: remove someone's markup (spam, abuse, dangerous). Logged with the reason and
+-- a copy of what was removed, in private.markup_removals (dashboard only).
+create table if not exists private.markup_removals (
+  id uuid primary key default gen_random_uuid(),
+  markup jsonb not null,
+  reason text not null,
+  removed_by uuid,
+  removed_at timestamptz not null default now()
+);
+create or replace function public.admin_remove_markup(mid uuid, reason text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare row_json jsonb;
+begin
+  if not exists (select 1 from private.admins where user_id = auth.uid()) then
+    raise exception 'Only admins can do that.';
+  end if;
+  if char_length(coalesce(trim(reason), '')) < 3 then raise exception 'Give a reason.'; end if;
+  select to_jsonb(m) - 'geom' || jsonb_build_object('geojson', extensions.st_asgeojson(m.geom)::jsonb)
+    into row_json from public.markups m where m.id = mid;
+  if row_json is null then raise exception 'No such markup.'; end if;
+  insert into private.markup_removals (markup, reason, removed_by) values (row_json, trim(reason), auth.uid());
+  delete from public.markups where id = mid;
+  return true;
+end $$;
+revoke execute on function public.admin_remove_markup(uuid, text) from public, anon;
+grant execute on function public.admin_remove_markup(uuid, text) to authenticated;
+
+-- Verification + advertising: resorts post an IceBuddy link or shout-out and share the post's link.
+alter table public.resort_requests add column if not exists shoutout_url text check (char_length(shoutout_url) <= 300);
+drop function if exists public.admin_resort_requests();
+create function public.admin_resort_requests()
+returns table (id uuid, business text, contact text, phone text, website text, lakes text, note text,
+               status text, created_at timestamptz, decided_at timestamptz, email text, display_name text, markup_count int,
+               shoutout_url text)
+language sql stable security definer set search_path = '' as $$
+  select r.id, r.business, r.contact, r.phone, r.website, r.lakes, r.note, r.status, r.created_at, r.decided_at,
+         u.email::text, p.display_name,
+         (select count(*)::int from public.markups m where m.user_id = r.user_id),
+         r.shoutout_url
+    from public.resort_requests r
+    join auth.users u on u.id = r.user_id
+    left join public.profiles p on p.id = r.user_id
+   where exists (select 1 from private.admins a where a.user_id = auth.uid())
+     and (r.status = 'pending' or r.decided_at > now() - interval '30 days')
+   order by (r.status = 'pending') desc, coalesce(r.decided_at, r.created_at) desc
+   limit 200
+$$;
+revoke execute on function public.admin_resort_requests() from public, anon;
+grant execute on function public.admin_resort_requests() to authenticated;

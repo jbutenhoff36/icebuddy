@@ -396,7 +396,8 @@ function pickExtras(L) {
     box.append(r2);
   }
   // "Everything's the same today": one tap reconfirms all of your markup on this lake.
-  const mine = L ? markup.mineOn(L.id) : [];
+  // Only offered when something of yours here hasn't been checked today, so it doesn't nag on every open.
+  const mine = (L ? markup.mineOn(L.id) : []).filter(m => Date.now() - Date.parse(m.verified_at) > 20 * 3.6e6);
   if (mine.length) {
     const r3 = el('div', 'ed-row');
     const b = btn(mine.length === 1 ? 'Still good: my 1 item here' : `Still good: all ${mine.length} of mine here`, '', async () => {
@@ -537,6 +538,37 @@ export function checkActions(m, box, fake) {
     row.append(sg);
   }
   box.append(row);
+  if (!fake) adminRemove(m, box);
+}
+
+/* Admin override: remove someone else's markup. Deliberately slow: a small link, a reason,
+   and typing REMOVE. The server checks the admin list and keeps a copy with the reason. */
+let adminP = null;
+const isAdmin = () => (adminP ||= supabase.rpc('is_admin').then(r => !r.error && r.data === true));
+function adminRemove(m, box) {
+  if (!o.signedIn?.()) return;
+  isAdmin().then(yes => {
+    if (!yes || !box.isConnected) return;
+    const link = el('button', 'link mkadmin', 'Admin: remove this markup…'); link.type = 'button';
+    link.onclick = () => {
+      link.remove();
+      const f = el('form', 'mkadminf');
+      const why = el('input'); why.placeholder = 'Reason (kept in the log)'; why.maxLength = 200;
+      const conf = el('input'); conf.placeholder = 'Type REMOVE'; conf.autocomplete = 'off';
+      const go = el('button', 'btn sm danger', 'Remove for everyone'); go.type = 'submit'; go.disabled = true;
+      const check = () => { go.disabled = conf.value.trim() !== 'REMOVE' || why.value.trim().length < 3; };
+      why.oninput = check; conf.oninput = check;
+      f.append(el('p', 'ed-note', `This deletes ${m.by_name || 'this user'}’s ${(TOOL[m.kind]?.label || 'markup').toLowerCase()} for everyone. It can’t be undone in the app.`), why, conf, go);
+      f.onsubmit = async ev => {
+        ev.preventDefault(); go.disabled = true;
+        const { error } = await supabase.rpc('admin_remove_markup', { mid: m.id, reason: why.value.trim() });
+        if (error) { o.toast('Couldn’t remove it: ' + error.message); go.disabled = false; return; }
+        markup.closePop(); o.toast('Removed. A copy and your reason are kept in the log.'); markup.reload();
+      };
+      box.append(f); why.focus();
+    };
+    box.append(link);
+  });
 }
 
 /* ---------- map input ---------- */
@@ -723,6 +755,7 @@ export function init(m, sb, options) {
 // Markup on the map changed (saved, reloaded): the "Still good: all of mine" count may have too.
 export function markupChanged() {
   if (st?.step === 'pick') drawSheet();
+  if (!o.signedIn?.()) { adminP = null; sugg = null; suggToasted = false; }   // signed out: forget per-account state
   // Once per visit, let people know someone suggested a change to their markup.
   if (!suggToasted && o.signedIn?.()) {
     suggToasted = true;
