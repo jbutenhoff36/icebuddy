@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IceBuddy credits and data sources</title>
+<style>
+  :root{--bg:#f7f9fb;--fg:#1b2733;--muted:#56606b;--link:#1565c0;--warn:#fde9e3;--warnfg:#8a1f00}
+  @media (prefers-color-scheme:dark){:root{--bg:#10161c;--fg:#e6edf3;--muted:#9aa7b3;--link:#64b5f6;--warn:#3a1a12;--warnfg:#ffb59e}}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:680px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:28px 0 6px}
+  p,li{color:var(--fg)}.muted{color:var(--muted)}a{color:var(--link)}
+  .warn{background:var(--warn);color:var(--warnfg);border-radius:8px;padding:14px 16px;margin:18px 0}
+  .warn p{color:inherit;margin:.4em 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>Credits and data sources</h1>
+  <p class="muted">Last updated December 9, 2026</p>
+
+  <div class="warn">
+    <p><b>Map data is for reference only.</b> Lake outlines and aerial imagery don't show legal boundaries or legal access, and they aren't for navigation. Check boundary signs and official maps, and never use IceBuddy to judge whether ice is safe.</p>
+  </div>
+
+  <h2>Lake outlines: Minnesota DNR</h2>
+  <p>Lake shapes, names, counties and lake numbers are derived from the <a href="https://gis.data.mn.gov/maps/d26eb1d402e84c4db9a302d29f4fc1c9/about">DNR Hydrography Dataset</a> (layer "DNR Hydro Features All"), from the Minnesota Department of Natural Resources, published on the <a href="https://gis.data.mn.gov/">Minnesota Geospatial Commons</a>. IceBuddy keeps lakes of 10 acres or more and simplifies their shapes for the map.</p>
+  <p>Used under the <a href="https://www.dnr.state.mn.us/sitetools/data_software_license.html">Minnesota DNR General Data and Software License Agreement</a>. The DNR provides the data "as is", with no warranty of accuracy, currency or completeness, and isn't liable for its use. IceBuddy is not affiliated with or endorsed by the Minnesota DNR.</p>
+
+  <h2>Satellite imagery: USDA and USGS</h2>
+  <p>Aerial imagery is the <a href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer">USGS Imagery Only</a> base map from <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a>, mostly National Agriculture Imagery Program (NAIP) photos from the USDA Farm Service Agency. Credit: USDA, USGS The National Map: Orthoimagery. It's public domain and may be years old. IceBuddy is not affiliated with or endorsed by the USGS or USDA.</p>
+
+  <h2>Weather: National Weather Service</h2>
+  <p>The "Weather forecast" option of the ice forecast uses temperature forecasts from the <a href="https://www.weather.gov/documentation/services-web-api">National Weather Service API</a> (NOAA), which are public domain. IceBuddy is not affiliated with or endorsed by NOAA or the NWS.</p>
+
+  <h2>Ice safety guidance</h2>
+  <p>Links to the <a href="https://www.dnr.state.mn.us/safety/ice/index.html">Minnesota DNR ice safety guidelines</a> point to the DNR's own site.</p>
+
+  <h2>Ice reports and markup</h2>
+  <p>Ice reports, photos, roads, trails and hazards are posted by IceBuddy users. See the <a href="/terms.html">terms</a>.</p>
+
+  <h2>Open-source software and fonts</h2>
+  <ul>
+    <li><a href="https://maplibre.org/">MapLibre GL JS</a> (BSD 3-Clause), which includes code from Mapbox and others</li>
+    <li><a href="https://github.com/protomaps/PMTiles">PMTiles</a> (BSD 3-Clause) and <a href="https://github.com/101arrowz/fflate">fflate</a> (MIT)</li>
+    <li><a href="https://github.com/supabase/supabase-js">Supabase JS client</a> (MIT)</li>
+    <li>Noto Sans map label glyphs from <a href="https://github.com/protomaps/basemaps-assets">Protomaps basemaps-assets</a> (SIL Open Font License 1.1)</li>
+    <li><a href="https://fonts.google.com/specimen/Inter">Inter</a> and <a href="https://fonts.google.com/specimen/Bricolage+Grotesque">Bricolage Grotesque</a>, served by Google Fonts (SIL Open Font License 1.1)</li>
+  </ul>
+  <p>Full license texts: <a href="/licenses.txt">third-party notices</a>.</p>
+
+  <p><a href="/">Back to the map</a></p>
+</main>
+</body>
+</html>

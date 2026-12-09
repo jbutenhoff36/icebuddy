@@ -155,8 +155,12 @@ button,input,select{font:inherit;color:inherit}
   #zoom{display:flex}
   #zoom #zin,#zoom #zout{display:none}
   #fc,#rp{top:auto;bottom:0;right:0;left:0;width:auto;max-width:none;max-height:80%;border-radius:18px 18px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
-  #attr{display:none}
+  #attr{bottom:calc(var(--sheet-h,52vh) + 4px);right:8px}
+  #attr .long{display:none}
 }
+#attr .short{display:none}
+@media (max-width:760px){#attr .short{display:inline}}
+#attr a{color:inherit;text-decoration:underline}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 [hidden]{display:none!important}
 #tip{position:absolute;z-index:6;pointer-events:none;padding:6px 10px;font-size:12px;transform:translate(12px,12px);white-space:nowrap}
