@@ -99,7 +99,7 @@ export function init(sb, options) {
     const msg = $('#resortMsg'), btn = $('#resortSend'), v = id => $(id).value.trim() || null;
     const row = { business: v('#resBiz'), contact: v('#resWho'), phone: v('#resPhone'), website: v('#resWeb'), lakes: v('#resLakes'), note: v('#resNote') };
     if (!row.business || row.business.length < 2) { msg.textContent = 'Type the business name.'; return; }
-    if (!row.phone && !row.website) { msg.textContent = 'Add a phone number or website so we can check it’s you.'; return; }
+    if ((row.phone || '').replace(/\D/g, '').length < 10) { msg.textContent = 'Add the business phone number, with area code. We may call it to confirm it’s you.'; $('#resPhone').focus(); return; }
     btn.disabled = true; msg.textContent = 'Sending…';
     const { error } = await supabase.from('resort_requests').insert(row);
     btn.disabled = false;

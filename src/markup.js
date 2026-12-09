@@ -71,7 +71,9 @@ const FRESH = ['!=', ['get', 'old'], true];
 const OPEN = ['!=', ['get', 'closed'], true];
 const kindIs = (...k) => ['in', ['get', 'kind'], ['literal', k]];
 const geomIs = t => ['==', ['geometry-type'], t];
-const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 15, b];
+// Line widths by zoom. Official resort markup is drawn about 40% bolder so it stands out.
+const OFFICIAL = ['==', ['get', 'official'], true];
+const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, ['case', OFFICIAL, a * 1.4, a], 15, ['case', OFFICIAL, b * 1.4, b]];
 // Text stays small: readable up close, shrinking as you zoom out, gone below zoom 12.5.
 const TEXT_SIZE = ['interpolate', ['linear'], ['zoom'], 12.5, 9, 13.5, 10.5, 14.5, 12.5, 15.5, 14];
 const TEXT_OPACITY = ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13, 1];
@@ -83,7 +85,7 @@ function addLayers(before) {
   map.addSource('mk', { type: 'geojson', data: fc([]) });
   const L = (spec) => map.addLayer({ source: 'mk', minzoom: MIN_ZOOM, ...spec }, before);
   L({ id: 'mk-area-fill', type: 'fill', filter: ['all', kindIs('area'), geomIs('Polygon')],
-      paint: { 'fill-color': '#38bdf8', 'fill-opacity': ['case', OLD, 0.05, 0.12] } });
+      paint: { 'fill-color': '#38bdf8', 'fill-opacity': ['case', OLD, 0.05, OFFICIAL, 0.18, 0.12] } });
   L({ id: 'mk-area-line', type: 'line', filter: ['all', kindIs('area'), geomIs('Polygon')],
       paint: { 'line-color': ['case', OLD, '#9ca3af', '#0ea5e9'], 'line-width': w(1, 2), 'line-dasharray': [3, 2] } });
   L({ id: 'mk-haz-fill', type: 'fill', filter: ['all', kindIs('hazard'), geomIs('Polygon')],
@@ -107,7 +109,7 @@ function addLayers(before) {
   L({ id: 'mk-closed', type: 'line', filter: ['all', ['==', ['get', 'closed'], true], geomIs('LineString')],
       paint: { 'line-color': '#dc2626', 'line-width': w(1.5, 3.5), 'line-dasharray': [1, 1.5], 'line-opacity': 0.85 } });
   const ICON = { 'icon-image': ['concat', 'mk-', ['get', 'kind'], ['case', OLD, '-old', '']],
-                 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.55, 15, 1],
+                 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, ['case', OFFICIAL, 0.68, 0.55], 15, ['case', OFFICIAL, 1.2, 1]],
                  'icon-rotation-alignment': 'viewport', 'icon-allow-overlap': true, 'icon-ignore-placement': true };
   L({ id: 'mk-icons', type: 'symbol', filter: ['all', geomIs('Point'), kindIs('hazard', 'bridge')], layout: ICON });
   L({ id: 'mk-icons-line', type: 'symbol', filter: ['all', geomIs('LineString'), kindIs('bridge'), OPEN],
@@ -130,7 +132,7 @@ function addLayers(before) {
 // Old: not checked for 3 days, or several people said there's a problem since the last check.
 const isOld = m => days(Date.parse(m.verified_at)) >= FRESH_DAYS || (m.problems || 0) >= PROBLEMS_MAKE_OLD;
 function toFeature(m) {
-  const props = { id: m.id, kind: m.kind, old: isOld(m) && !KEEPS_COLOR.has(m.kind), closed: m.status === 'closed' };
+  const props = { id: m.id, kind: m.kind, old: isOld(m) && !KEEPS_COLOR.has(m.kind), closed: m.status === 'closed', official: !!m.official };
   if (m.name) props.name = m.name;
   return { type: 'Feature', id: undefined, properties: props, geometry: m.geojson };
 }
@@ -206,7 +208,18 @@ function openPop(m, lngLat) {
   pop = new maplibregl.Marker({ element: box, anchor: 'bottom', offset: [0, -10] }).setLngLat(lngLat).addTo(map);
   box.addEventListener('click', e => e.stopPropagation());
 }
-export function closePop() { if (pop) { pop.remove(); pop = null; } popAt = null; }
+export function closePop() { if (pop) { pop.remove(); pop = null; } popAt = null; if (previewing) { previewing = false; setDraft(null); } }
+/* Show a suggested shape in place of the saved one while its popup is open. */
+let previewing = false;
+export function preview(f, hideId) { previewing = !!f; setDraft(f, f ? hideId : null); }
+/* Open the popup for one of the loaded items (used to jump to a suggestion). */
+export function openItem(id) {
+  const m = items.find(x => x.id === id); if (!m) return false;
+  const g = m.geojson, c = g.type === 'Point' ? g.coordinates : g.type === 'LineString' ? g.coordinates[Math.floor(g.coordinates.length / 2)] : g.coordinates[0][0];
+  map.easeTo({ center: c, zoom: Math.max(map.getZoom(), 14), duration: 600 });
+  map.once('moveend', () => openPop(m, { lng: c[0], lat: c[1] }));
+  return true;
+}
 
 /* Called by the main map click handler. Returns true when it opened a markup popup. */
 export function click(e) {

@@ -167,10 +167,11 @@
     <form id="resortForm" class="ed-form">
       <label class="fl"><span>Business name</span><input id="resBiz" maxlength="100" required placeholder="Sunset Bay Resort"></label>
       <label class="fl"><span>Your name</span><input id="resWho" maxlength="100" autocomplete="name"></label>
-      <label class="fl"><span>Business phone</span><input id="resPhone" maxlength="40" type="tel" autocomplete="tel"></label>
+      <label class="fl"><span>Business phone (required)</span><input id="resPhone" maxlength="40" type="tel" autocomplete="tel" required placeholder="320-555-0100"></label>
       <label class="fl"><span>Website or Facebook page</span><input id="resWeb" maxlength="200" inputmode="url" placeholder="sunsetbayresort.com"></label>
       <label class="fl"><span>Lakes you plow or serve</span><input id="resLakes" maxlength="300" placeholder="Mille Lacs, east side"></label>
       <label class="fl"><span>Anything else (optional)</span><input id="resNote" maxlength="500"></label>
+      <p class="sub">We may call or email to confirm you run the business before turning on the badge.</p>
       <p class="msg" id="resortMsg" role="status"></p>
       <div class="btns"><button class="btn primary" id="resortSend" type="submit">Send request</button><button class="btn" type="button" data-close>Cancel</button></div>
     </form>
