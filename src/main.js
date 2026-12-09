@@ -6,6 +6,7 @@ import * as markup from './markup.js';
 import * as editor from './editor.js';
 import * as resort from './resort.js';
 import './style.css';
+import './a11y.css';
 
 const $=s=>document.querySelector(s);
 /* small per-device settings */
@@ -198,7 +199,7 @@ map.on('load',()=>{
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
   markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id)});
-  editor.init(map,supabase,{needUser,toast,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
+  editor.init(map,supabase,{needUser,toast,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false)});
   setSatellite(store.get('sat')==='on',false);
   syncStates();resize();draw();
@@ -431,7 +432,7 @@ function series(h0,a){const out=[h0];let h=h0;for(const T of fcTemps){h=step(h,T
 function runForecast(){
   const h0=Math.max(0,parseFloat($('#fcStart').value)||0),a=ALPHA[fcSnow];
   const mid=series(h0,a),lo=series(h0,Math.max(0.2,a-0.15)),hi=series(h0,a+0.15);
-  const end=mid[7];$('#fcEnd').textContent=fmt(end)+' in';$('#fcEnd').style.color=iceCSS(end);
+  const end=mid[7];$('#fcEnd').textContent=fmt(end)+' in';$('#fcEnd').classList.add('icev');$('#fcEnd').style.setProperty('--sw',iceCSS(end));
   const diff=end-h0;$('#fcEndTxt').replaceChildren();
   $('#fcEndTxt').append(el('span',diff<-0.05?'melt':null,diff>=0.05?`about +${fmt(diff)} in in 7 days`:diff<=-0.05?`about ${fmt(diff)} in in 7 days: thawing`:'little change in 7 days'),
     document.createTextNode(` · likely range ${fmt(lo[7])}–${fmt(hi[7])} in`));
@@ -500,7 +501,7 @@ const pop=$('#pop');let popFor=null;
 function placePop(){const s=map.project([popFor.lon,popFor.lat]);pop.style.left=s.x+'px';pop.style.top=s.y+'px';}
 function showPop(r){popFor=r;pop.replaceChildren();
   const x=el('button','x','×');x.setAttribute('aria-label','Close');x.onclick=hidePop;
-  const v=el('div','v',fmt(r.inches)+' in');v.style.color=iceCSS(r.inches);
+  const v=el('div','v icev',fmt(r.inches)+' in');v.style.setProperty('--sw',iceCSS(r.inches));
   const iceTxt={clear:'Clear ice',white:'White / snow ice',mixed:'Clear under white'}[r.ice]||'Ice type not given';
   const snowTxt=r.snow==null?'snow not given':r.snow?fmt(r.snow)+' in snow on top':'no snow';
   const l=el('div','l',`${label(lakeInfo(r.lake))}\n${iceTxt} · ${snowTxt}\nReported ${ago(r.ageH)} by ${r.by||'an IceBuddy user'}`+(r.note?`\n“${r.note}”`:''));l.style.whiteSpace='pre-line';

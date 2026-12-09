@@ -73,8 +73,32 @@ function addLayers() {
   map.addLayer({ id: 'ed-vtx', type: 'circle', source: 'ed', filter: ['==', ['get', 'r'], 'vtx'],
     // A single spot (hazard, label, bridge spot) gets a hollow ring around its icon so the icon stays visible.
     paint: { 'circle-radius': ['case', ['get', 'ring'], 18, ['get', 'sel'], 10, ['get', 'sm'], 4.5, 8],
-             'circle-color': ['case', ['get', 'ring'], 'rgba(0,0,0,0)', ['get', 'sel'], accent, '#fff'],
-             'circle-stroke-color': accent, 'circle-stroke-width': 3 } });
+             'circle-color': ['case', ['get', 'ring'], 'rgba(0,0,0,0)', ['get', 'sel'], accent, ['get', 'off'], '#dc2626', '#fff'],
+             'circle-stroke-color': ['case', ['get', 'off'], '#fff', accent], 'circle-stroke-width': ['case', ['get', 'off'], 2, 3] } });
+}
+
+/* Points that fall off the lake (on shore or a GPS jump). The server only refuses markup that's entirely
+   off the lakes, so these still save; we just point them out. Only points on screen can be checked. */
+let offT = 0;
+function checkOff() {
+  clearTimeout(offT);
+  offT = setTimeout(() => {
+    if (!st || st.step !== 'draw' || st.shape === 'point' || st.pts.length < 2 || !map.getLayer('water')) { if (st?.off?.size) { st.off = new Set(); render(); } return; }
+    const c = map.getContainer(), W = c.clientWidth, H = c.clientHeight, off = new Set();
+    st.pts.forEach((pt, i) => {
+      const q = map.project(pt);
+      if (q.x < 0 || q.y < 0 || q.x > W || q.y > H) return;
+      if (!lakeAtPoint(q)) off.add(i);
+    });
+    const before = [...(st.off || [])].join(), after = [...off].join();
+    st.off = off;
+    if (before !== after) render();
+  }, 150);
+}
+function offNote() {
+  const n = st?.off?.size || 0;
+  if (!n || st.step !== 'draw') return null;
+  return el('p', 'ed-warn', `${n === 1 ? '1 point is' : n + ' points are'} off the lake (red dots). It will still save. If ${n === 1 ? 'it’s' : 'they’re'} a GPS jump, drag ${n === 1 ? 'it' : 'them'} back onto the ice.`);
 }
 function render() {
   if (!st) { map.getSource('ed')?.setData(fc([])); markup.setDraft(null); return; }
@@ -92,9 +116,10 @@ function render() {
       f.push({ type: 'Feature', properties: { r: 'mid', i }, geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } });
     }
   }
-  p.forEach((c, i) => f.push({ type: 'Feature', properties: { r: 'vtx', i, sel: i === st.sel, sm: !!st.gps, ring: g?.type === 'Point' }, geometry: { type: 'Point', coordinates: c } }));
+  p.forEach((c, i) => f.push({ type: 'Feature', properties: { r: 'vtx', i, sel: i === st.sel, sm: !!st.gps, ring: g?.type === 'Point', off: !!st.off?.has(i) }, geometry: { type: 'Point', coordinates: c } }));
   map.getSource('ed').setData(fc(f));
   drawBar();
+  checkOff();
 }
 
 /* ---------- which lake ---------- */
@@ -163,7 +188,8 @@ function drawSheet() {
   if (st.step === 'rec') return recSheet();
   const t = TOOL[st.kind];
   const len = lengthTxt();
-  if (st.editing) sheet.replaceChildren(sheetHead('Edit ' + t.label.toLowerCase(), lakeName(L) + (len ? ' · ' + len : '')));
+  if (st.suggest) sheet.replaceChildren(sheetHead('Suggest a change', `${t.label} by ${st.editing.by_name || 'another user'}. Move the points, then tap Next.`));
+  else if (st.editing) sheet.replaceChildren(sheetHead('Edit ' + t.label.toLowerCase(), lakeName(L) + (len ? ' · ' + len : '')));
   else sheet.replaceChildren(sheetHead('Mark up ' + lakesTitle(L), t.label + (len ? ' · ' + len : '')), kindChips());
   const hint = st.kind === 'hazard' && st.shape === 'poly' ? 'Tap around the edge of the hazard. Drag a point to move it.' : t.hint;
   const far = map.getZoom() < 12.5 && !st.pts.length;
@@ -171,6 +197,7 @@ function drawSheet() {
       : 'Checking which lake this is on… It has to cross a lake to be saved.')
     : far ? 'Tap the spot on the lake where you want to start. The map will zoom in.'
     : st.pts.length && st.shape !== 'point' ? 'Tap a hollow dot to add a point between two others. Tap a point to select it.' : hint));
+  const warn = offNote(); if (warn) sheet.append(warn);
   const row = el('div', 'ed-row');
   if (st.kind === 'hazard' && !st.editing) {
     const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Hazard shape');
@@ -194,6 +221,8 @@ function drawSheet() {
 }
 function details() {
   const g = draftGeom(); if (!g) return;
+  if (st.suggest) return suggestForm(g);
+  const offN = st.off?.size || 0;   // remembered for the save message; the check stops while the form is open
   st.step = 'form'; st.sel = -1; render();
   const t = TOOL[st.kind], m = st.editing;
   const len = lengthTxt();
@@ -240,7 +269,8 @@ function details() {
     const { error } = await q;
     save.disabled = false;
     if (error) { say(friendly(error), true); return; }
-    o.toast(m ? 'Saved your changes.' : `${TOOL[st.kind].label} saved${vis === 'private' ? ' (only you can see it)' : ''}.`);
+    o.toast((m ? 'Saved your changes.' : `${TOOL[st.kind].label} saved${vis === 'private' ? ' (only you can see it)' : ''}.`)
+      + (offN ? ` ${offN === 1 ? '1 point is' : offN + ' points are'} off the lake.` : ''), offN ? 5000 : undefined);
     markup.reload();
     if (m) close();
     else if (st.gps) { gps.forget(); drawPick(); }
@@ -249,6 +279,86 @@ function details() {
   sheet.append(f);
   if (st.kind === 'label' || !m) setTimeout(() => name.focus({ preventScroll: true }), 50);
 }
+/* Suggest mode: the change goes to the person who drew it, who accepts or declines it. */
+function suggestForm(g) {
+  st.step = 'form'; st.sel = -1; render();
+  const m = st.editing, t = TOOL[st.kind];
+  const moved = JSON.stringify(g.coordinates) !== JSON.stringify(m.geojson.coordinates);
+  sheet.replaceChildren(sheetHead('Suggest a change', `${t.label} by ${m.by_name || 'another user'}${moved ? ' · new shape' : ''}`));
+  const f = el('form', 'ed-form');
+  const field = (label, input) => { const l = el('label', 'fl'); l.append(el('span', null, label), input); return l; };
+  const why = el('input'); why.maxLength = 280; why.required = true; why.placeholder = 'e.g. Road was moved east of the new ridge';
+  const name = el('input'); name.maxLength = 60; name.value = m.name || '';
+  const note = el('input'); note.maxLength = 280; note.value = m.note || '';
+  f.append(field('What changed?', why), field(st.kind === 'label' ? 'Text to show' : 'Name', name), field('Note', note),
+    el('p', 'ed-note', `${m.by_name || 'The person who drew it'} sees your suggestion and decides whether to use it. Nothing changes until they do.`));
+  const msg = el('p', 'ed-msg'); msg.setAttribute('role', 'status');
+  const say = (t, err = false) => { msg.textContent = t; msg.classList.toggle('err', err); };
+  const row = el('div', 'ed-row');
+  row.append(btn('Back', '', () => { st.step = 'draw'; render(); }), el('span', 'grow'));
+  const send = el('button', 'btn primary', 'Send suggestion'); send.type = 'submit'; row.append(send);
+  f.append(msg, row);
+  f.onsubmit = async e => {
+    e.preventDefault();
+    if (!moved && name.value.trim() === (m.name || '') && note.value.trim() === (m.note || '')) { say('Nothing is different yet. Move a point or change the name or note.', true); return; }
+    send.disabled = true; say('Sending…');
+    const { error } = await supabase.from('markup_suggestions').insert({ markup_id: m.id, geom: moved ? ewkt(g) : null,
+      name: name.value.trim() || null, note: note.value.trim() || null, message: why.value.trim() || null });
+    send.disabled = false;
+    if (error) { say(/markup_suggestions|schema cache/i.test(error.message) ? 'Suggestions aren’t switched on yet. Try again soon.' : friendly(error), true); return; }
+    o.toast(`Sent. ${m.by_name || 'The person who drew it'} will see your suggestion.`, 4000);
+    close();
+  };
+  sheet.append(f);
+  setTimeout(() => why.focus({ preventScroll: true }), 50);
+}
+
+/* ---------- suggestions on my markup ---------- */
+let sugg = null, suggAt = 0, suggToasted = false;
+async function getSuggestions(force = false) {
+  if (!force && sugg && Date.now() - suggAt < 60e3) return sugg;
+  const { data, error } = await supabase.rpc('my_markup_suggestions');
+  sugg = error ? [] : data || []; suggAt = Date.now();
+  return sugg;
+}
+function suggestionBox(m, list) {
+  const wrap = el('div', 'mksugg');
+  wrap.append(el('div', 'k', list.length === 1 ? '1 suggested change' : `${list.length} suggested changes`));
+  for (const s of list) {
+    const item = el('div', 'it');
+    item.append(el('div', 'l', `${s.by_name}: “${s.message || 'no reason given'}”`));
+    const bits = [];
+    if (s.geojson) bits.push('new shape');
+    if ((s.name || '') !== (s.cur_name || '')) bits.push(`name → “${s.name || '(none)'}”`);
+    if ((s.note || '') !== (s.cur_note || '')) bits.push('new note');
+    if (bits.length) item.append(el('div', 'meta', bits.join(' · ')));
+    const row = el('div', 'mkacts');
+    if (s.geojson) {
+      const show = el('button', 'btn sm', 'Show it'); show.type = 'button';
+      show.onclick = () => {
+        const on = show.textContent === 'Show it';
+        markup.preview(on ? { type: 'Feature', geometry: s.geojson, properties: { id: 'draft', kind: s.kind, old: false, closed: false } } : null, m.id);
+        show.textContent = on ? 'Show mine' : 'Show it';
+      };
+      row.append(show);
+    }
+    const decide = accept => async () => {
+      const { error } = await supabase.rpc('decide_markup_suggestion', { sid: s.id, accept });
+      if (error) { o.toast('Couldn’t save that: ' + error.message); return; }
+      sugg = (sugg || []).filter(x => x.id !== s.id);
+      markup.preview(null); markup.closePop();
+      o.toast(accept ? 'Change applied. Your earlier version is kept in its history.' : 'Suggestion declined.');
+      markup.reload();
+    };
+    const yes = el('button', 'btn sm primary', 'Accept'); yes.type = 'button'; yes.onclick = decide(true);
+    const no = el('button', 'btn sm', 'Decline'); no.type = 'button'; no.onclick = decide(false);
+    row.append(yes, no);
+    item.append(row);
+    wrap.append(item);
+  }
+  return wrap;
+}
+
 function friendly(e) {
   const t = e.message || '';
   if (/has to be on a lake/i.test(t)) return 'That’s not on a lake. Keep the points on the ice.';
@@ -286,7 +396,8 @@ function pickExtras(L) {
     box.append(r2);
   }
   // "Everything's the same today": one tap reconfirms all of your markup on this lake.
-  const mine = L ? markup.mineOn(L.id) : [];
+  // Only offered when something of yours here hasn't been checked today, so it doesn't nag on every open.
+  const mine = (L ? markup.mineOn(L.id) : []).filter(m => Date.now() - Date.parse(m.verified_at) > 20 * 3.6e6);
   if (mine.length) {
     const r3 = el('div', 'ed-row');
     const b = btn(mine.length === 1 ? 'Still good: my 1 item here' : `Still good: all ${mine.length} of mine here`, '', async () => {
@@ -298,6 +409,13 @@ function pickExtras(L) {
     });
     r3.append(el('span', 'ed-note grow', 'Nothing changed out there today?'), b);
     box.append(r3);
+  }
+  const waiting = (sugg || []).filter(s => !L || s.lake_id === L.id);
+  if (waiting.length) {
+    const r4 = el('div', 'ed-row');
+    r4.append(el('span', 'ed-note grow', waiting.length === 1 ? 'Someone suggested a change to your markup.' : `${waiting.length} suggested changes to your markup.`),
+      btn('Review', 'primary', () => { const id = waiting[0].markup_id; close(); if (!markup.openItem(id)) o.toast('Move the map to that lake to see it.'); }));
+    box.append(r4);
   }
   if (o.resortRequest) {
     const a = el('button', 'link ed-resort', 'Run a resort or plow roads? Get the Official badge'); a.type = 'button';
@@ -414,7 +532,43 @@ export function checkActions(m, box, fake) {
     row.after(f); inp.focus();
   });
   row.append(good, bad);
+  if (!fake) {
+    const sg = el('button', 'btn sm', 'Suggest a change'); sg.type = 'button';
+    sg.onclick = () => open(m, true);
+    row.append(sg);
+  }
   box.append(row);
+  if (!fake) adminRemove(m, box);
+}
+
+/* Admin override: remove someone else's markup. Deliberately slow: a small link, a reason,
+   and typing REMOVE. The server checks the admin list and keeps a copy with the reason. */
+let adminP = null;
+const isAdmin = () => (adminP ||= supabase.rpc('is_admin').then(r => !r.error && r.data === true));
+function adminRemove(m, box) {
+  if (!o.signedIn?.()) return;
+  isAdmin().then(yes => {
+    if (!yes || !box.isConnected) return;
+    const link = el('button', 'link mkadmin', 'Admin: remove this markup…'); link.type = 'button';
+    link.onclick = () => {
+      link.remove();
+      const f = el('form', 'mkadminf');
+      const why = el('input'); why.placeholder = 'Reason (kept in the log)'; why.maxLength = 200;
+      const conf = el('input'); conf.placeholder = 'Type REMOVE'; conf.autocomplete = 'off';
+      const go = el('button', 'btn sm danger', 'Remove for everyone'); go.type = 'submit'; go.disabled = true;
+      const check = () => { go.disabled = conf.value.trim() !== 'REMOVE' || why.value.trim().length < 3; };
+      why.oninput = check; conf.oninput = check;
+      f.append(el('p', 'ed-note', `This deletes ${m.by_name || 'this user'}’s ${(TOOL[m.kind]?.label || 'markup').toLowerCase()} for everyone. It can’t be undone in the app.`), why, conf, go);
+      f.onsubmit = async ev => {
+        ev.preventDefault(); go.disabled = true;
+        const { error } = await supabase.rpc('admin_remove_markup', { mid: m.id, reason: why.value.trim() });
+        if (error) { o.toast('Couldn’t remove it: ' + error.message); go.disabled = false; return; }
+        markup.closePop(); o.toast('Removed. A copy and your reason are kept in the log.'); markup.reload();
+      };
+      box.append(f); why.focus();
+    };
+    box.append(link);
+  });
 }
 
 /* ---------- map input ---------- */
@@ -479,8 +633,8 @@ function startDrag(e) {
 
 /* ---------- open / close ---------- */
 let prevSat = false;
-function open(existing) {
-  o.needUser('Sign in to mark up lakes', () => {
+function open(existing, suggest = false) {
+  o.needUser(suggest ? 'Sign in to suggest a change' : 'Sign in to mark up lakes', () => {
     markup.closePop();
     if (!st) {
       prevSat = o.getSatellite();
@@ -488,7 +642,8 @@ function open(existing) {
       o.collapse(true, false);
       document.body.classList.add('editing');
     }
-    st = { step: 'pick', pts: [], sel: -1, kind: null, lake: null };
+    st = { step: 'pick', pts: [], sel: -1, kind: null, lake: null, suggest };
+    if (!suggest) getSuggestions().then(() => { if (st?.step === 'pick') drawSheet(); });
     sheet.hidden = false;
     if (existing) {
       startDraw(existing.kind, existing);
@@ -529,6 +684,10 @@ export function openForLake(l) { if (l) lake = l; open(); }
 
 /* ---------- owner actions on a markup popup ---------- */
 export function ownerActions(m, box) {
+  getSuggestions().then(list => {
+    const mine = list.filter(s => s.markup_id === m.id);
+    if (mine.length && box.isConnected) box.append(suggestionBox(m, mine));
+  });
   const row = el('div', 'mkacts');
   const still = el('button', 'btn sm primary', 'Still good'); still.type = 'button';
   still.title = 'Mark it as checked today';
@@ -576,6 +735,7 @@ export function init(m, sb, options) {
   sheet = $('#ed'); fab = $('#edFab');
   addLayers();
   // The title follows the lake in the middle of the screen until you place a first point.
+  map.on('moveend', () => checkOff());
   map.on('moveend', () => { if (st && (st.step === 'pick' || (st.step === 'draw' && !st.pts.length))) drawSheet(); else if (st?.step === 'draw') drawBar(); });
   new ResizeObserver(() => document.documentElement.style.setProperty('--edh', (sheet.hidden ? 0 : sheet.offsetHeight) + 'px')).observe(sheet);
   for (const t of ['mousedown', 'touchstart']) map.on(t, 'ed-vtx', startDrag);
@@ -593,4 +753,12 @@ export function init(m, sb, options) {
   syncButton();
 }
 // Markup on the map changed (saved, reloaded): the "Still good: all of mine" count may have too.
-export function markupChanged() { if (st?.step === 'pick') drawSheet(); }
+export function markupChanged() {
+  if (st?.step === 'pick') drawSheet();
+  if (!o.signedIn?.()) { adminP = null; sugg = null; suggToasted = false; }   // signed out: forget per-account state
+  // Once per visit, let people know someone suggested a change to their markup.
+  if (!suggToasted && o.signedIn?.()) {
+    suggToasted = true;
+    getSuggestions().then(list => { if (list.length) o.toast(list.length === 1 ? 'Someone suggested a change to your markup. Open Mark up to review it.' : `${list.length} suggested changes to your markup. Open Mark up to review them.`, 6000); });
+  }
+}

@@ -18,7 +18,7 @@
   <div id="map" aria-label="Map of Minnesota lakes colored by reported ice thickness"></div>
   <canvas id="overlay"></canvas>
 
-  <div id="mode" class="glass" aria-live="polite">
+  <div id="mode" class="glass">
     <span class="steps"><i></i><i></i><i></i></span><b id="modeName">Lake averages</b><span class="z" id="zl"></span><span class="hist" id="histTag" hidden></span>
   </div>
 
@@ -199,10 +199,13 @@
     <form id="resortForm" class="ed-form">
       <label class="fl"><span>Business name</span><input id="resBiz" maxlength="100" required placeholder="Sunset Bay Resort"></label>
       <label class="fl"><span>Your name</span><input id="resWho" maxlength="100" autocomplete="name"></label>
-      <label class="fl"><span>Business phone</span><input id="resPhone" maxlength="40" type="tel" autocomplete="tel"></label>
+      <label class="fl"><span>Business phone (required)</span><input id="resPhone" maxlength="40" type="tel" autocomplete="tel" required placeholder="320-555-0100"></label>
       <label class="fl"><span>Website or Facebook page</span><input id="resWeb" maxlength="200" inputmode="url" placeholder="sunsetbayresort.com"></label>
+      <label class="fl"><span>Link to your IceBuddy post</span><input id="resShout" maxlength="300" inputmode="url" placeholder="facebook.com/sunsetbay/posts/…"></label>
+      <p class="sub">To verify you, post a link to IceBuddy or a quick shout-out on your website or social page (for example "Find our plowed roads on IceBuddy: icebuddy.onrender.com"), then paste the post's link here. It helps us confirm the page is yours.</p>
       <label class="fl"><span>Lakes you plow or serve</span><input id="resLakes" maxlength="300" placeholder="Mille Lacs, east side"></label>
       <label class="fl"><span>Anything else (optional)</span><input id="resNote" maxlength="500"></label>
+      <p class="sub">We may call or email to confirm you run the business before turning on the badge.</p>
       <p class="msg" id="resortMsg" role="status"></p>
       <div class="btns"><button class="btn primary" id="resortSend" type="submit">Send request</button><button class="btn" type="button" data-close>Cancel</button></div>
     </form>
@@ -256,7 +259,7 @@
     <p class="safewarn">Your report helps others, but it never makes the ice safe. Keep checking as you go.</p>
     <label class="fl">Note (optional)<input id="addNote" maxlength="140" placeholder="Pressure ridge by the north point, slush near shore…"></label>
     <div class="photo"><label class="btn" for="addPhoto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3l2-3h8l2 3h3v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span id="photoLbl">Add a photo</span></label>
-      <input id="addPhoto" type="file" accept="image/*" hidden><img id="photoPrev" alt="" hidden><button class="link" id="photoDel" hidden>Remove</button></div>
+      <input id="addPhoto" type="file" accept="image/*" hidden><img id="photoPrev" alt="Photo you picked for this report" hidden><button class="link" id="photoDel" hidden>Remove</button></div>
     <div class="btns"><button class="btn primary" id="gpsBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Here, at my GPS spot</button>
       <button class="btn" id="addBtn" aria-pressed="false">Pick the spot on the map</button></div>
   </section>
