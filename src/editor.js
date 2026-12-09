@@ -73,8 +73,32 @@ function addLayers() {
   map.addLayer({ id: 'ed-vtx', type: 'circle', source: 'ed', filter: ['==', ['get', 'r'], 'vtx'],
     // A single spot (hazard, label, bridge spot) gets a hollow ring around its icon so the icon stays visible.
     paint: { 'circle-radius': ['case', ['get', 'ring'], 18, ['get', 'sel'], 10, ['get', 'sm'], 4.5, 8],
-             'circle-color': ['case', ['get', 'ring'], 'rgba(0,0,0,0)', ['get', 'sel'], accent, '#fff'],
-             'circle-stroke-color': accent, 'circle-stroke-width': 3 } });
+             'circle-color': ['case', ['get', 'ring'], 'rgba(0,0,0,0)', ['get', 'sel'], accent, ['get', 'off'], '#dc2626', '#fff'],
+             'circle-stroke-color': ['case', ['get', 'off'], '#fff', accent], 'circle-stroke-width': ['case', ['get', 'off'], 2, 3] } });
+}
+
+/* Points that fall off the lake (on shore or a GPS jump). The server only refuses markup that's entirely
+   off the lakes, so these still save; we just point them out. Only points on screen can be checked. */
+let offT = 0;
+function checkOff() {
+  clearTimeout(offT);
+  offT = setTimeout(() => {
+    if (!st || st.step !== 'draw' || st.shape === 'point' || st.pts.length < 2 || !map.getLayer('water')) { if (st?.off?.size) { st.off = new Set(); render(); } return; }
+    const c = map.getContainer(), W = c.clientWidth, H = c.clientHeight, off = new Set();
+    st.pts.forEach((pt, i) => {
+      const q = map.project(pt);
+      if (q.x < 0 || q.y < 0 || q.x > W || q.y > H) return;
+      if (!lakeAtPoint(q)) off.add(i);
+    });
+    const before = [...(st.off || [])].join(), after = [...off].join();
+    st.off = off;
+    if (before !== after) render();
+  }, 150);
+}
+function offNote() {
+  const n = st?.off?.size || 0;
+  if (!n || st.step !== 'draw') return null;
+  return el('p', 'ed-warn', `${n === 1 ? '1 point is' : n + ' points are'} off the lake (red dots). It will still save. If ${n === 1 ? 'it’s' : 'they’re'} a GPS jump, drag ${n === 1 ? 'it' : 'them'} back onto the ice.`);
 }
 function render() {
   if (!st) { map.getSource('ed')?.setData(fc([])); markup.setDraft(null); return; }
@@ -92,9 +116,10 @@ function render() {
       f.push({ type: 'Feature', properties: { r: 'mid', i }, geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } });
     }
   }
-  p.forEach((c, i) => f.push({ type: 'Feature', properties: { r: 'vtx', i, sel: i === st.sel, sm: !!st.gps, ring: g?.type === 'Point' }, geometry: { type: 'Point', coordinates: c } }));
+  p.forEach((c, i) => f.push({ type: 'Feature', properties: { r: 'vtx', i, sel: i === st.sel, sm: !!st.gps, ring: g?.type === 'Point', off: !!st.off?.has(i) }, geometry: { type: 'Point', coordinates: c } }));
   map.getSource('ed').setData(fc(f));
   drawBar();
+  checkOff();
 }
 
 /* ---------- which lake ---------- */
@@ -171,6 +196,7 @@ function drawSheet() {
       : 'Checking which lake this is on… It has to cross a lake to be saved.')
     : far ? 'Tap the spot on the lake where you want to start. The map will zoom in.'
     : st.pts.length && st.shape !== 'point' ? 'Tap a hollow dot to add a point between two others. Tap a point to select it.' : hint));
+  const warn = offNote(); if (warn) sheet.append(warn);
   const row = el('div', 'ed-row');
   if (st.kind === 'hazard' && !st.editing) {
     const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Hazard shape');
@@ -194,6 +220,7 @@ function drawSheet() {
 }
 function details() {
   const g = draftGeom(); if (!g) return;
+  const offN = st.off?.size || 0;   // remembered for the save message; the check stops while the form is open
   st.step = 'form'; st.sel = -1; render();
   const t = TOOL[st.kind], m = st.editing;
   const len = lengthTxt();
@@ -240,7 +267,8 @@ function details() {
     const { error } = await q;
     save.disabled = false;
     if (error) { say(friendly(error), true); return; }
-    o.toast(m ? 'Saved your changes.' : `${TOOL[st.kind].label} saved${vis === 'private' ? ' (only you can see it)' : ''}.`);
+    o.toast((m ? 'Saved your changes.' : `${TOOL[st.kind].label} saved${vis === 'private' ? ' (only you can see it)' : ''}.`)
+      + (offN ? ` ${offN === 1 ? '1 point is' : offN + ' points are'} off the lake.` : ''), offN ? 5000 : undefined);
     markup.reload();
     if (m) close();
     else if (st.gps) { gps.forget(); drawPick(); }
@@ -576,6 +604,7 @@ export function init(m, sb, options) {
   sheet = $('#ed'); fab = $('#edFab');
   addLayers();
   // The title follows the lake in the middle of the screen until you place a first point.
+  map.on('moveend', () => checkOff());
   map.on('moveend', () => { if (st && (st.step === 'pick' || (st.step === 'draw' && !st.pts.length))) drawSheet(); else if (st?.step === 'draw') drawBar(); });
   new ResizeObserver(() => document.documentElement.style.setProperty('--edh', (sheet.hidden ? 0 : sheet.offsetHeight) + 'px')).observe(sheet);
   for (const t of ['mousedown', 'touchstart']) map.on(t, 'ed-vtx', startDrag);
