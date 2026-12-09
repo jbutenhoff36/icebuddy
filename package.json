@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "load-lakes": "node scripts/load-lakes.mjs"
+    "load-lakes": "node scripts/load-lakes.mjs",
+    "licenses": "node scripts/third-party-licenses.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.45.4",

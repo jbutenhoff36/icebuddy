@@ -182,7 +182,7 @@ const fillColor=()=>['case',HAS,iceExpr(['coalesce',['feature-state','avg'],0]),
 
 map.on('load',()=>{
   // Free public-domain aerial imagery from the USGS National Map (no key, not the newest photos).
-  map.addSource('sat',{type:'raster',tileSize:256,maxzoom:16,attribution:'Imagery: USGS The National Map',
+  map.addSource('sat',{type:'raster',tileSize:256,maxzoom:16,attribution:'Imagery: USDA, USGS The National Map: Orthoimagery',
     tiles:['usgs://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}']});
   map.addLayer({id:'sat',type:'raster',source:'sat',layout:{visibility:'none'},paint:{'raster-fade-duration':150}});
   map.addSource('lakes',{type:'vector',url:TILE_URL,promoteId:'id'});
@@ -1003,3 +1003,6 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
 setInterval(()=>{if(!document.hidden)refresh();},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 if('serviceWorker' in navigator&&import.meta.env.PROD)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});
+
+// On phones the panel is a bottom sheet: keep the map credits line just above it.
+{const pn=document.getElementById('panel');if(pn&&window.ResizeObserver)new ResizeObserver(()=>document.documentElement.style.setProperty('--sheet-h',pn.offsetHeight+'px')).observe(pn);}

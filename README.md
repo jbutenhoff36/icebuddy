@@ -66,4 +66,9 @@ name is taken).
 
 Copyright © 2026 IceBuddy. All rights reserved. The code is public so people can see how it works, but it is
 not open source: you may not copy, redistribute or run it as your own service without written permission.
-Lake data is from the Minnesota DNR, and imagery is from the USGS (public domain).
+Lake data is derived from the Minnesota DNR Hydrography Dataset, used under the
+[MN DNR General Data and Software License Agreement](https://www.dnr.state.mn.us/sitetools/data_software_license.html)
+(derivative works allowed with DNR credit; the dataset as a whole may not be resold or redistributed). Imagery is
+USDA/USGS The National Map orthoimagery and weather is from the NWS (both public domain). Open-source packages and
+fonts keep their own licenses: see `public/credits.html` and `public/licenses.txt` (regenerate with
+`npm run licenses` after changing dependencies).
