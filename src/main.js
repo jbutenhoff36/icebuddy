@@ -22,17 +22,26 @@ try{
 }catch(e){$('#ltxt').textContent='The lake data did not load. Check your connection and reload.';throw e;}
 // Tiles are read straight from the .pmtiles file with range requests, so only what is on screen downloads.
 const protocol=new Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
-/* USGS returns plain white tiles where it has no imagery (Canada, Lake Superior).
-   Turn pure-white pixels see-through so the map background shows there instead. */
+/* USGS returns plain white where it has no imagery (Canada, Lake Superior). JPEG blurs that white
+   into a ragged off-white fringe at the edge of its coverage. Turn the pure white see-through, then
+   grow that hole a few pixels into the pale fringe beside it, so the Landsat layer underneath shows
+   cleanly instead of white specks and lines. */
+const NOIMG=250,FRINGE=200,GROW=3;
 maplibregl.addProtocol('usgs',async(params,abort)=>{
   const r=await fetch(params.url.replace('usgs://','https://'),{signal:abort.signal});
   if(!r.ok)throw new Error('tile '+r.status);
   const buf=await r.arrayBuffer();
   try{const bmp=await createImageBitmap(new Blob([buf]));
-    const c=new OffscreenCanvas(bmp.width,bmp.height),x=c.getContext('2d');x.drawImage(bmp,0,0);
-    const img=x.getImageData(0,0,bmp.width,bmp.height),d=img.data;let hit=0;
-    for(let i=0;i<d.length;i+=4)if(d[i]>253&&d[i+1]>253&&d[i+2]>253){d[i+3]=0;hit++;}
+    const w=bmp.width,h=bmp.height,c=new OffscreenCanvas(w,h),x=c.getContext('2d');x.drawImage(bmp,0,0);
+    const img=x.getImageData(0,0,w,h),d=img.data,n=w*h,hole=new Uint8Array(n);let hit=0;
+    for(let i=0;i<n;i++){const k=i*4;if(d[k]>=NOIMG&&d[k+1]>=NOIMG&&d[k+2]>=NOIMG){hole[i]=1;hit++;}}
     if(!hit)return {data:buf};
+    const pale=i=>{const k=i*4;return d[k]>=FRINGE&&d[k+1]>=FRINGE&&d[k+2]>=FRINGE;};
+    for(let g=0;g<GROW;g++){const add=[];
+      for(let i=0;i<n;i++){if(hole[i]||!pale(i))continue;const px=i%w,py=(i-px)/w;
+        if((px>0&&hole[i-1])||(px<w-1&&hole[i+1])||(py>0&&hole[i-w])||(py<h-1&&hole[i+w]))add.push(i);}
+      for(const i of add)hole[i]=1;}
+    for(let i=0;i<n;i++)if(hole[i])d[i*4+3]=0;
     x.putImageData(img,0,0);
     return {data:await (await c.convertToBlob({type:'image/png'})).arrayBuffer()};
   }catch{return {data:buf};}
@@ -176,12 +185,17 @@ function fillOpacity(){
   const stops=[5,5.6,6,6.6,7,7.2,7.6,8,8.4,8.6,9,9.6,10];
   const out=['interpolate',['linear'],['zoom']];
   for(const z of stops){const fresh=Number.isInteger(z)&&ZMIN[z-1]?['<',['get','acres'],ZMIN[z-1]]:false;
-    out.push(z,['case',HAS,has(z)*(satellite?0.85:1),fresh,0,satellite?0.18:1]);}
+    out.push(z,['case',HAS,satellite?Math.max(has(z)*0.85,0.5):has(z),fresh,0,satellite?0.18:1]);}
   return out;}
 const fillColor=()=>['case',HAS,iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
 
 map.on('load',()=>{
   // Free public-domain aerial imagery from the USGS National Map (no key, not the newest photos).
+  // Under it, a seamless Landsat mosaic (about 2000, 30 m, NASA GIBS, no key, no use limits) fills the
+  // places USGS has no photos, such as the Canadian side of Lake of the Woods. It is blurry up close.
+  map.addSource('sat-base',{type:'raster',tileSize:256,maxzoom:12,attribution:'Landsat: NASA EOSDIS GIBS, USGS',
+    tiles:['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual/default/2000-12-01/GoogleMapsCompatible_Level12/{z}/{y}/{x}.jpeg']});
+  map.addLayer({id:'sat-base',type:'raster',source:'sat-base',layout:{visibility:'none'},paint:{'raster-fade-duration':150}});
   map.addSource('sat',{type:'raster',tileSize:256,maxzoom:16,attribution:'Imagery: USDA, USGS The National Map: Orthoimagery',
     tiles:['usgs://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}']});
   map.addLayer({id:'sat',type:'raster',source:'sat',layout:{visibility:'none'},paint:{'raster-fade-duration':150}});
@@ -210,7 +224,7 @@ function setSatellite(on,save=true){
   satellite=on;if(save)store.set('sat',on?'on':'off');
   $('#satBtn').setAttribute('aria-pressed',String(on));$('#satBtn').setAttribute('aria-label',on?'Show plain map':'Show satellite imagery');
   if(!map.getLayer('sat'))return;
-  map.setLayoutProperty('sat','visibility',on?'visible':'none');
+  for(const id of ['sat-base','sat'])map.setLayoutProperty(id,'visibility',on?'visible':'none');
   map.setPaintProperty('water','fill-opacity',fillOpacity());
   map.setPaintProperty('water-edge','line-color',on?'rgba(255,255,255,.75)':css('--water-edge'));
 }
