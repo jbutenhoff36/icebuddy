@@ -56,6 +56,11 @@ async function openAdmin() {
       }
       li.append(c);
     }
+    if (r.shoutout_url) {
+      const c = el('span', null, 'IceBuddy post: '), a = el('a', null, r.shoutout_url);
+      a.href = /^https?:/i.test(r.shoutout_url) ? r.shoutout_url : 'https://' + r.shoutout_url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      c.append(a); li.append(c);
+    } else li.append(el('span', 'meta', 'No IceBuddy post linked yet.'));
     if (r.lakes) li.append(el('span', null, 'Lakes: ' + r.lakes));
     if (r.note) li.append(el('span', null, '“' + r.note + '”'));
     li.append(el('span', 'meta', `Asked ${when(r.created_at)} · ${r.markup_count} markup item${r.markup_count === 1 ? '' : 's'}` + (r.decided_at ? ` · decided ${when(r.decided_at)}` : '')));
@@ -97,9 +102,9 @@ export function init(sb, options) {
   $('#resortForm').addEventListener('submit', async e => {
     e.preventDefault();
     const msg = $('#resortMsg'), btn = $('#resortSend'), v = id => $(id).value.trim() || null;
-    const row = { business: v('#resBiz'), contact: v('#resWho'), phone: v('#resPhone'), website: v('#resWeb'), lakes: v('#resLakes'), note: v('#resNote') };
+    const row = { business: v('#resBiz'), contact: v('#resWho'), phone: v('#resPhone'), website: v('#resWeb'), lakes: v('#resLakes'), note: v('#resNote'), shoutout_url: v('#resShout') };
     if (!row.business || row.business.length < 2) { msg.textContent = 'Type the business name.'; return; }
-    if (!row.phone && !row.website) { msg.textContent = 'Add a phone number or website so we can check it’s you.'; return; }
+    if ((row.phone || '').replace(/\D/g, '').length < 10) { msg.textContent = 'Add the business phone number, with area code. We may call it to confirm it’s you.'; $('#resPhone').focus(); return; }
     btn.disabled = true; msg.textContent = 'Sending…';
     const { error } = await supabase.from('resort_requests').insert(row);
     btn.disabled = false;
