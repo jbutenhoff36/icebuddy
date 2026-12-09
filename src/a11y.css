@@ -1,0 +1,57 @@
+/* Accessibility pass (WCAG 2.1 AA), loaded after style.css.
+   Kept in its own file so it doesn't collide with feature work in style.css.
+   Text colors meet 4.5:1 on the panels in light and dark, even when a panel sits over bright satellite imagery.
+   Status colors: --ok green, --bad red (real errors and closures only), --official blue, --caution amber.
+   In-progress messages stay in the accent blue. */
+:root{
+  --ink-3:#5b6b76; --focus:#1f6aa3; --panel:rgba(250,252,253,.93); --ctl-line:#7f8f99;
+  --ok:#166534; --bad:#b91c1c; --official:#1d4ed8; --caution-ink:#8a4b00; --caution-bg:rgba(245,165,36,.18);
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --ink-3:#8d9ca6; --focus:#8cc4ea; --panel:rgba(22,30,36,.93); --ctl-line:#6a7c88;
+  --ok:#5ee08f; --bad:#ff8f8f; --official:#9dbcff; --caution-ink:#f5c04a; --caution-bg:rgba(245,165,36,.16);
+}}
+:root[data-theme="dark"]{
+  --ink-3:#8d9ca6; --focus:#8cc4ea; --panel:rgba(22,30,36,.93); --ctl-line:#6a7c88;
+  --ok:#5ee08f; --bad:#ff8f8f; --official:#9dbcff; --caution-ink:#f5c04a; --caution-bg:rgba(245,165,36,.16);
+}
+
+/* Keyboard focus: a thicker ring, drawn inside things that clip their edges. */
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.row:focus-visible,#zoom button:focus-visible,.seg button:focus-visible,.hits li:focus-visible,.ed-kind:focus-visible{outline-offset:-3px}
+.hits li:focus{outline:3px solid var(--focus);outline-offset:-3px}
+
+/* Field and button edges you can actually see (3:1). */
+.btn:not(.primary):not(.avatar):not(.dangerbtn),.seg,.search input,.sortrow select,.daterow select,.drange input,
+.fgrid input,.num,.fields select,.rule select,.ed-form select,.ed-kind,
+#authDlg input,.fl input,.dlg input:not(.num),#authDlg .row2 input,.mkclose input{border-color:var(--ctl-line)}
+.seg button+button{border-left-color:var(--ctl-line)}
+::placeholder{color:var(--ink-3);opacity:1}
+
+/* Markup popup: who drew it, how fresh it is, and the safety line. */
+.mkpop .who.official{color:var(--official)}
+.mkpop .who.trusted{color:var(--ok)}
+.mkpop .tag.fresh{color:var(--ok)}
+.mkpop .tag.closed{color:var(--bad)}
+.mkpop .tag.demo{color:var(--caution-ink);background:var(--caution-bg)}
+.mkpop .warn,#pop .warn{font-size:12px;color:var(--ink-2)}
+.mkpop .x,#pop .x{width:32px;height:32px;right:2px;top:2px}
+
+/* Errors and closures in red that reads on dark panels too. */
+.btn.danger,.ed-msg.err,.melt,#authIn details.danger summary{color:var(--bad)}
+.flag.warn{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,transparent)}
+#mode .hist{color:var(--accent-ink)}
+#authDlg .fine{opacity:1;color:var(--ink-2)}
+.safewarn{color:var(--caution-ink);background:var(--caution-bg)}
+.flaglink{color:var(--ink-2)}
+
+/* Ice-thickness numbers stay in normal text color; the ice color shows as a swatch beside them
+   (yellow or dark-blue text alone was too faint on one of the two themes). */
+.icev{display:inline-flex;align-items:center;gap:8px}
+.icev::before{content:"";width:14px;height:14px;border-radius:4px;background:var(--sw,transparent);box-shadow:0 0 0 1px var(--rule);flex:none}
+
+/* Map credit line: give it a backing so it reads over the map and imagery. */
+#attr{background:var(--panel);color:var(--ink-2);padding:1px 6px;border-radius:6px}
+
+/* A tapped markup popup sits above the floating legend and map buttons, like the report popup does. */
+.mkpop.maplibregl-marker{z-index:6}
