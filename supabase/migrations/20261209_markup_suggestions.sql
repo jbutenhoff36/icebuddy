@@ -105,6 +105,7 @@ create table if not exists private.markup_removals (
   removed_by uuid,
   removed_at timestamptz not null default now()
 );
+alter table private.markup_removals enable row level security;
 create or replace function public.admin_remove_markup(mid uuid, reason text) returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare row_json jsonb;
