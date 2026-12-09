@@ -18,7 +18,7 @@
   <div id="map" aria-label="Map of Minnesota lakes colored by reported ice thickness"></div>
   <canvas id="overlay"></canvas>
 
-  <div id="mode" class="glass" aria-live="polite">
+  <div id="mode" class="glass">
     <span class="steps"><i></i><i></i><i></i></span><b id="modeName">Lake averages</b><span class="z" id="zl"></span><span class="hist" id="histTag" hidden></span>
   </div>
 
@@ -223,7 +223,7 @@
     </div>
     <label class="fl">Note (optional)<input id="addNote" maxlength="140" placeholder="Pressure ridge by the north point, slush near shore…"></label>
     <div class="photo"><label class="btn" for="addPhoto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3l2-3h8l2 3h3v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span id="photoLbl">Add a photo</span></label>
-      <input id="addPhoto" type="file" accept="image/*" hidden><img id="photoPrev" alt="" hidden><button class="link" id="photoDel" hidden>Remove</button></div>
+      <input id="addPhoto" type="file" accept="image/*" hidden><img id="photoPrev" alt="Photo you picked for this report" hidden><button class="link" id="photoDel" hidden>Remove</button></div>
     <div class="btns"><button class="btn primary" id="gpsBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Here, at my GPS spot</button>
       <button class="btn" id="addBtn" aria-pressed="false">Pick the spot on the map</button></div>
   </section>
