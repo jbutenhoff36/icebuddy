@@ -124,8 +124,8 @@ def prepare(gdf, cfg):
         bad = gdf[col["name"]].map(clean_str).str.contains(re.compile(pat, re.I))
         for r in gdf[bad].itertuples():
             REVIEW.append(("dropped", "DNR name says not a lake", clean_str(getattr(r, col["name"])),
-                           lake_number(getattr(r, col["lake_number"])) if col["lake_number"] else "", ""))
-        print(f"  dropped {bad.sum():,} shapes whose DNR name marks them as lagoons or detention basins")
+                           lake_number(getattr(r, col["lake_number"])) if col["lake_number"] else "", "", where(r.geometry, gdf.crs)))
+        print(f"  dropped {bad.sum():,} shapes whose DNR name marks them as sewage/treatment/tailings basins")
         gdf = gdf[~bad]
     gdf = drop_masked(gdf, cfg, col)
     gdf = add_patches(gdf, cfg, col)
@@ -194,7 +194,11 @@ def pd_concat(frames):
     import pandas as pd
     return pd.concat(frames, ignore_index=True)
 
-REVIEW = []   # (reason, name, lake number or id, acres) for the build report
+REVIEW = []   # (action, check, name, lake number, acres, lat/lon) for the build report
+
+def where(g, crs):
+    p = gpd.GeoSeries([g.representative_point()], crs=crs).to_crs(4326).iloc[0]
+    return f"{p.y:.4f}, {p.x:.4f}"
 
 def drop_masked(gdf, cfg, col):
     """Second check against OpenStreetMap: drop source shapes that lie mostly inside an area mapped as
@@ -222,7 +226,7 @@ def drop_masked(gdf, cfg, col):
                 REVIEW.append(("flagged" if m.get("report_only") else "dropped", label,
                                clean_str(gdf.at[i, col["name"]]) if col["name"] else "",
                                lake_number(gdf.at[i, col["lake_number"]]) if col["lake_number"] else "",
-                               round(utm[i].area / 4046.8564224)))
+                               round(utm[i].area / 4046.8564224), where(gdf.at[i, "geometry"], gdf.crs)))
         if m.get("report_only"):
             print(f"  flagged {hit.sum():,} shapes mostly inside {label} for review")
         else:
@@ -437,8 +441,8 @@ def write_report(lakes, cfg, out, n_tiles, n_index, src, layer, secs):
              "## Most repeated names (all kept as separate lakes)", "",
              *[f"- {n}: {c}" for n, c in rep], "",
              "## Not-a-lake checks", "",
-             "| | Check | DNR name | DNR lake number | Acres |", "|---|---|---|---|---|",
-             *[f"| {a} | {b} | {c} | {d} | {e} |" for a, b, c, d, e in REVIEW], ""]
+             "| | Check | DNR name | DNR lake number | Acres | Lat, lon |", "|---|---|---|---|---|---|",
+             *[f"| {a} | {b} | {c} | {d} | {e} | {f} |" for a, b, c, d, e, f in REVIEW], ""]
     with open(os.path.join(out, "build_report.md"), "w") as f:
         f.write("\n".join(lines))
     print("\n".join(lines))
