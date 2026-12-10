@@ -42,7 +42,8 @@
     "Artificial Basin",
     "Mine Pit Lake",
     "Mine Pit Lake (NF)",
-    "Riverine polygon"
+    "Riverine polygon",
+    "Innundation Area"
   ],
   "min_acres": 10,
   "index_min_acres": 10,
@@ -64,7 +65,24 @@
       "Y"
     ]
   },
-  "_notes": "sub_flag Y rows are sub-basins (bays) that overlap their parent lake; outside_mn Y rows are the Canadian/Wisconsin parts of border lakes. Islands are already holes in the lake shapes.",
+  "exclude_masks": [
+    {
+      "path": "mn_wastewater.geojson",
+      "min_share": 0.5
+    }
+  ],
+  "patches": [
+    "mn_patches.geojson"
+  ],
+  "join_kinds": [
+    "Riverine polygon",
+    "Innundation Area"
+  ],
+  "join_only_kinds": [
+    "Innundation Area"
+  ],
+  "join_gap_m": 2,
+  "_notes": "sub_flag Y rows are sub-basins (bays) that overlap their parent lake; outside_mn Y rows are the Canadian/Wisconsin parts of border lakes. Islands are already holes in the lake shapes. exclude_masks drops DNR shapes that are at least half inside an OpenStreetMap wastewater plant or lagoon (DNR files some lagoons as 'Lake or Pond'); refresh with tools/fetch_wastewater.py. patches adds water DNR is missing, traced from USGS NAIP imagery with tools/trace_water.py (Warroad River harbor). join_kinds: touching unnumbered river and backwater pieces become one water body; join_only_kinds are kept only when they join a river.",
   "lake_first_names": [
     "Minnetonka",
     "Winnibigoshish",

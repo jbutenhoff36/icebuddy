@@ -112,6 +112,8 @@ def prepare(gdf, cfg):
     if col["kind"] and cfg.get("keep_kinds"):
         keep = {k.lower() for k in cfg["keep_kinds"]}
         gdf = gdf[gdf[col["kind"]].astype(str).str.lower().isin(keep)]
+    gdf = add_patches(gdf, cfg, col)
+    gdf = drop_masked(gdf, cfg)
 
     utm = gdf.to_crs(26915)                          # UTM 15N: Minnesota's working projection, for true areas
     gdf["acres"] = utm.geometry.area / 4046.8564224
@@ -121,6 +123,7 @@ def prepare(gdf, cfg):
     gdf["_kind"] = gdf[col["kind"]].map(clean_str) if col["kind"] else ""
     gdf["_uid"] = gdf[col["uid"]].map(lake_number).str.lstrip("0") if col["uid"] else ""
     gdf = gdf.to_crs(4326)
+    gdf = join_river_pieces(gdf, cfg)
 
     # Parts that share a DNR lake number are one lake. Everything else stays separate.
     numbered = gdf[gdf["_num"] != ""]
@@ -154,6 +157,92 @@ def prepare(gdf, cfg):
                 if k:
                     lakes.at[i, "id"] = f"{lakes.at[i, 'id']}-{k}"
     return lakes
+
+def region_file(cfg, rel):
+    return os.path.join(cfg["_dir"], rel)
+
+def add_patches(gdf, cfg, col):
+    """Hand-checked water the source is missing (traced from imagery), from region "patches" files.
+    Each feature needs a name and a kind; it is added as an unnumbered source row."""
+    for rel in cfg.get("patches", []):
+        p = gpd.read_file(region_file(cfg, rel)).to_crs(gdf.crs)
+        rows = gpd.GeoDataFrame({c: [None] * len(p) for c in gdf.columns if c != "geometry"}, geometry=p.geometry.values, crs=gdf.crs)
+        if col["name"]:
+            rows[col["name"]] = p["name"].values
+        if col["kind"]:
+            rows[col["kind"]] = p["kind"].values
+        gdf = gpd.GeoDataFrame(pd_concat([gdf, rows]), crs=gdf.crs)
+        print(f"  added {len(p)} patch shapes from {rel}")
+    return gdf
+
+def pd_concat(frames):
+    import pandas as pd
+    return pd.concat(frames, ignore_index=True)
+
+def drop_masked(gdf, cfg):
+    """Drop source shapes that lie mostly inside a mask, e.g. sewage lagoons that the source calls lakes."""
+    for m in cfg.get("exclude_masks", []):
+        mask = gpd.read_file(region_file(cfg, m["path"])).to_crs(26915)
+        utm = gdf.to_crs(26915).geometry
+        tree = STRtree(mask.geometry.values)
+        share = []
+        for g in utm.values:
+            hits = tree.query(g, predicate="intersects")
+            share.append(g.intersection(shapely.union_all(mask.geometry.values[hits])).area / g.area if len(hits) and g.area else 0)
+        drop = [s >= m.get("min_share", 0.5) for s in share]
+        print(f"  dropped {sum(drop):,} shapes mostly inside {m['path']}")
+        gdf = gdf[[not d for d in drop]]
+    return gdf
+
+def join_river_pieces(gdf, cfg):
+    """The source cuts rivers into separate shapes (at bridges, county lines, where a backwater starts).
+    Unnumbered pieces of the join_kinds that touch become one water body, unless both sides already carry
+    different names. The joined shape keeps the name and id of its largest named / numbered piece."""
+    kinds = {k.lower() for k in cfg.get("join_kinds", [])}
+    if not kinds:
+        return gdf
+    gdf = gdf.reset_index(drop=True)
+    idx = [i for i, (n, k) in enumerate(zip(gdf["_num"], gdf["_kind"])) if not n and k.lower() in kinds]
+    if not idx:
+        return gdf
+    utm = gdf.loc[idx].to_crs(26915).geometry.values
+    parent = {i: i for i in idx}
+    name = {i: gdf.at[i, "_name"] for i in idx}
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    tree = STRtree(utm)
+    pairs = tree.query(shapely.buffer(utm, cfg.get("join_gap_m", 2)), predicate="intersects")
+    for a, b in sorted(zip(*pairs), key=lambda p: -bool(name[idx[p[0]]] or name[idx[p[1]]])):
+        ra, rb = find(idx[a]), find(idx[b])
+        if ra == rb or (name[ra] and name[rb] and name[ra] != name[rb]):
+            continue
+        parent[rb] = ra
+        name[ra] = name[ra] or name[rb]
+    groups = {}
+    for i in idx:
+        groups.setdefault(find(i), []).append(i)
+    drop, joined = [], 0
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        sub = gdf.loc[members].sort_values("acres", ascending=False)
+        keep = sub.index[0]
+        gdf.at[keep, "geometry"] = shapely.union_all(sub.geometry.values)
+        gdf.at[keep, "acres"] = gpd.GeoSeries([gdf.at[keep, "geometry"]], crs=4326).to_crs(26915).area.iloc[0] / 4046.8564224
+        gdf.at[keep, "_name"] = name[find(keep)]
+        gdf.at[keep, "_uid"] = first_nonempty(sub._uid)
+        gdf.at[keep, "_kind"] = first_nonempty(sub[sub._kind != "Innundation Area"]._kind) or sub._kind.iloc[0]
+        drop += list(sub.index[1:])
+        joined += 1
+    print(f"  joined {len(drop) + joined:,} touching river pieces into {joined:,} water bodies")
+    gdf = gdf.drop(index=drop)
+    only = {k.lower() for k in cfg.get("join_only_kinds", [])}
+    alone = gdf["_kind"].str.lower().isin(only)
+    print(f"  dropped {alone.sum():,} {sorted(only)} shapes that join no river")
+    return gdf[~alone]
 
 WATER_WORDS = ("lake", "lac", "lacs", "river", "pond", "reservoir", "pit", "bay", "pool", "flowage",
                "basin", "slough", "marsh", "creek", "channel", "mine", "of the")
@@ -329,6 +418,7 @@ def main():
     if a.inspect:
         return describe(a.source)
     cfg = json.load(open(a.region))
+    cfg["_dir"] = os.path.dirname(os.path.abspath(a.region))
     out = a.out or os.path.join("dist", cfg["region_id"])
     os.makedirs(out, exist_ok=True)
     t0 = time.time()

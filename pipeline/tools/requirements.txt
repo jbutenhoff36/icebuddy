@@ -1,0 +1,6 @@
+# Only for tools/trace_water.py (tracing patches from imagery); the build itself needs ../requirements.txt
+numpy
+pillow
+scipy
+rasterio
+matplotlib
