@@ -112,8 +112,23 @@ def prepare(gdf, cfg):
     if col["kind"] and cfg.get("keep_kinds"):
         keep = {k.lower() for k in cfg["keep_kinds"]}
         gdf = gdf[gdf[col["kind"]].astype(str).str.lower().isin(keep)]
+    need = {k.lower() for k in cfg.get("require_lake_number", [])}
+    if need and col["lake_number"]:
+        has_num = gdf[col["lake_number"]].map(lake_number) != ""
+        drop = gdf[col["kind"]].astype(str).str.lower().isin(need) & ~has_num
+        print(f"  dropped {drop.sum():,} {sorted(need)} shapes with no DNR lake number (not in DNR's lake list)")
+        gdf = gdf[~drop]
+    pat = cfg.get("exclude_name_pattern")
+    if pat and col["name"]:
+        import re
+        bad = gdf[col["name"]].map(clean_str).str.contains(re.compile(pat, re.I))
+        for r in gdf[bad].itertuples():
+            REVIEW.append(("dropped", "DNR name says not a lake", clean_str(getattr(r, col["name"])),
+                           lake_number(getattr(r, col["lake_number"])) if col["lake_number"] else "", ""))
+        print(f"  dropped {bad.sum():,} shapes whose DNR name marks them as lagoons or detention basins")
+        gdf = gdf[~bad]
+    gdf = drop_masked(gdf, cfg, col)
     gdf = add_patches(gdf, cfg, col)
-    gdf = drop_masked(gdf, cfg)
 
     utm = gdf.to_crs(26915)                          # UTM 15N: Minnesota's working projection, for true areas
     gdf["acres"] = utm.geometry.area / 4046.8564224
@@ -179,19 +194,40 @@ def pd_concat(frames):
     import pandas as pd
     return pd.concat(frames, ignore_index=True)
 
-def drop_masked(gdf, cfg):
-    """Drop source shapes that lie mostly inside a mask, e.g. sewage lagoons that the source calls lakes."""
+REVIEW = []   # (reason, name, lake number or id, acres) for the build report
+
+def drop_masked(gdf, cfg, col):
+    """Second check against OpenStreetMap: drop source shapes that lie mostly inside an area mapped as
+    wastewater (sewage lagoons). Masks marked report_only are listed in the build report for a person
+    to check instead, because OSM's stormwater tags also catch some real, DNR-listed lakes."""
     for m in cfg.get("exclude_masks", []):
-        mask = gpd.read_file(region_file(cfg, m["path"])).to_crs(26915)
+        mask = gpd.read_file(region_file(cfg, m["path"]))
+        if m.get("kinds"):
+            mask = mask[mask["kind"].isin(m["kinds"])]
+        mask = mask.to_crs(26915)
+        if not len(mask):
+            continue
         utm = gdf.to_crs(26915).geometry
         tree = STRtree(mask.geometry.values)
-        share = []
+        hit = []
         for g in utm.values:
-            hits = tree.query(g, predicate="intersects")
-            share.append(g.intersection(shapely.union_all(mask.geometry.values[hits])).area / g.area if len(hits) and g.area else 0)
-        drop = [s >= m.get("min_share", 0.5) for s in share]
-        print(f"  dropped {sum(drop):,} shapes mostly inside {m['path']}")
-        gdf = gdf[[not d for d in drop]]
+            h = tree.query(g, predicate="intersects")
+            share = g.intersection(shapely.union_all(mask.geometry.values[h])).area / g.area if len(h) and g.area else 0
+            hit.append(share >= m.get("min_share", 0.5))
+        import pandas as pd
+        hit = pd.Series(hit, index=gdf.index)
+        label = f"{m['path']} ({', '.join(m.get('kinds', []))})"
+        for i in gdf.index[hit]:
+            if utm[i].area / 4046.8564224 >= cfg.get("min_acres", 0):
+                REVIEW.append(("flagged" if m.get("report_only") else "dropped", label,
+                               clean_str(gdf.at[i, col["name"]]) if col["name"] else "",
+                               lake_number(gdf.at[i, col["lake_number"]]) if col["lake_number"] else "",
+                               round(utm[i].area / 4046.8564224)))
+        if m.get("report_only"):
+            print(f"  flagged {hit.sum():,} shapes mostly inside {label} for review")
+        else:
+            print(f"  dropped {hit.sum():,} shapes mostly inside {label}")
+            gdf = gdf[~hit]
     return gdf
 
 def join_river_pieces(gdf, cfg):
@@ -399,7 +435,10 @@ def write_report(lakes, cfg, out, n_tiles, n_index, src, layer, secs):
              "| File | Size |", "|---|---|",
              *[f"| {p} | {size(p)} |" for p in ("lakes.pmtiles", "lake_index.json", "lake_outlines.geojsonl")], "",
              "## Most repeated names (all kept as separate lakes)", "",
-             *[f"- {n}: {c}" for n, c in rep], ""]
+             *[f"- {n}: {c}" for n, c in rep], "",
+             "## Not-a-lake checks", "",
+             "| | Check | DNR name | DNR lake number | Acres |", "|---|---|---|---|---|",
+             *[f"| {a} | {b} | {c} | {d} | {e} |" for a, b, c, d, e in REVIEW], ""]
     with open(os.path.join(out, "build_report.md"), "w") as f:
         f.write("\n".join(lines))
     print("\n".join(lines))

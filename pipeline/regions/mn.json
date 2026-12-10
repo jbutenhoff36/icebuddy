@@ -65,10 +65,33 @@
       "Y"
     ]
   },
+  "require_lake_number": [
+    "Lake or Pond",
+    "Reservoir",
+    "Artificial Basin",
+    "Mine Pit Lake",
+    "Mine Pit Lake (NF)"
+  ],
+  "exclude_name_pattern": "\\b(sewage|lagoons?|treatment|detention|settling|tailings?)\\b",
   "exclude_masks": [
     {
-      "path": "mn_wastewater.geojson",
+      "path": "mn_not_lakes.geojson",
+      "kinds": [
+        "wastewater"
+      ],
       "min_share": 0.5
+    },
+    {
+      "path": "mn_not_lakes.geojson",
+      "kinds": [
+        "stormwater",
+        "industrial",
+        "landfill",
+        "aquaculture",
+        "quarry"
+      ],
+      "min_share": 0.5,
+      "report_only": true
     }
   ],
   "patches": [
@@ -82,7 +105,7 @@
     "Innundation Area"
   ],
   "join_gap_m": 2,
-  "_notes": "sub_flag Y rows are sub-basins (bays) that overlap their parent lake; outside_mn Y rows are the Canadian/Wisconsin parts of border lakes. Islands are already holes in the lake shapes. exclude_masks drops DNR shapes that are at least half inside an OpenStreetMap wastewater plant or lagoon (DNR files some lagoons as 'Lake or Pond'); refresh with tools/fetch_wastewater.py. patches adds water DNR is missing, traced from USGS NAIP imagery with tools/trace_water.py (Warroad River harbor). join_kinds: touching unnumbered river and backwater pieces become one water body; join_only_kinds are kept only when they join a river.",
+  "_notes": "sub_flag Y rows are sub-basins (bays) that overlap their parent lake; outside_mn Y rows are the Canadian/Wisconsin parts of border lakes. Islands are already holes in the lake shapes. require_lake_number: standing water is kept only if DNR gave it a lake number (its Public Waters / LakeFinder id); that leaves out unlisted ponds such as sewage lagoons, wild rice paddies and stormwater basins. Rivers have no lake numbers and are kept by their DNR river class. patches adds water DNR is missing, traced from USGS NAIP imagery with tools/trace_water.py (Warroad River harbor). join_kinds: touching unnumbered river and backwater pieces become one water body; join_only_kinds are kept only when they join a river. exclude_name_pattern drops DNR-listed basins whose own DNR name says lagoon/detention/treatment. exclude_masks is a second check against OpenStreetMap (tools/fetch_not_lakes.py): wastewater areas are dropped; stormwater/industrial/landfill/aquaculture overlaps are only listed in build_report.md for review.",
   "lake_first_names": [
     "Minnetonka",
     "Winnibigoshish",
