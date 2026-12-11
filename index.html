@@ -4,7 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>IceBuddy</title>
-<meta name="description" content="Shared ice-thickness reports for Minnesota lakes.">
+<meta name="description" content="Free, shared ice-thickness reports for every Minnesota lake. See what anglers measured, add your own, and get alerts when the ice is thick enough.">
+<link rel="canonical" href="https://icebuddy.onrender.com/">
+<!-- Link previews in texts, Facebook, X and Slack. Crawlers need absolute URLs. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="IceBuddy">
+<meta property="og:title" content="IceBuddy: ice reports for Minnesota lakes">
+<meta property="og:description" content="Free, shared ice-thickness reports for every Minnesota lake. See what anglers measured, add your own, and get alerts when the ice is thick enough.">
+<meta property="og:url" content="https://icebuddy.onrender.com/">
+<meta property="og:image" content="https://icebuddy.onrender.com/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="IceBuddy: a map of Minnesota lakes colored by reported ice thickness">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="IceBuddy: ice reports for Minnesota lakes">
+<meta name="twitter:description" content="Free, shared ice-thickness reports for every Minnesota lake. See what anglers measured and add your own.">
+<meta name="twitter:image" content="https://icebuddy.onrender.com/og.jpg">
+<meta name="twitter:image:alt" content="IceBuddy: a map of Minnesota lakes colored by reported ice thickness">
 <meta name="theme-color" content="#0f3b57">
 <link rel="manifest" href="%BASE_URL%manifest.json">
 <link rel="icon" href="%BASE_URL%icons/icon.svg" type="image/svg+xml">
@@ -41,8 +59,9 @@
           IceBuddy
         </div>
         <span class="chip">Beta</span><span style="flex:1"></span>
+        <button class="btn sm iconbtn" id="shareApp" type="button" aria-label="Share IceBuddy" title="Share IceBuddy"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg><span class="lbl">Share</span></button>
         <button class="btn sm" id="authBtn">Sign in</button>
-        <button class="btn sm searchbtn" id="searchBtn" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search lakes</button>
+        <button class="btn sm searchbtn" id="searchBtn" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="lbl">Search lakes</span></button>
         <button class="sheet-toggle" id="sheetBtn" aria-label="Hide lake list" aria-expanded="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
@@ -246,6 +265,17 @@
     <p class="fnote" id="alertNote"></p>
     <p class="msg" id="alertMsg" role="status"></p>
     <div class="btns"><button class="btn primary" id="alertSave">Save alert</button><button class="btn" data-close>Cancel</button></div>
+  </dialog>
+
+  <dialog id="shareDlg" class="glass dlg" aria-labelledby="shareTitle">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2 id="shareTitle">Share IceBuddy</h2>
+    <p id="shareLead" hidden></p>
+    <div class="sharerow"><input id="shareUrl" readonly aria-label="Link to share"><button class="btn primary" id="shareCopy" type="button">Copy link</button></div>
+    <div class="btns"><button class="btn" id="shareNative" type="button" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>Text, email or post…</button></div>
+    <figure class="shareqr"><div id="shareQr"></div><figcaption>Show this to a friend: they scan it with their phone camera to open the link.</figcaption></figure>
+    <p class="msg" id="shareMsg" role="status"></p>
+    <div class="btns"><button class="btn" id="sharePrint" type="button">Print a QR sign</button><button class="btn" type="button" data-close>Done</button></div>
   </dialog>
 
   <section id="rp" class="glass sheet" hidden aria-labelledby="rpTitle">

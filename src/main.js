@@ -5,6 +5,7 @@ import { supabase } from './supabase.js';
 import * as markup from './markup.js';
 import * as editor from './editor.js';
 import * as resort from './resort.js';
+import { openShare, initShare, shareLink } from './share.js';
 import './style.css';
 import './a11y.css';
 
@@ -357,7 +358,8 @@ function lakeRow(l,detail){
     const mb=el('button','btn mkbtn');mb.title='Draw ice roads, trails, ridges, hazards and labels';
     mb.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Mark up lake';
     mb.addEventListener('click',ev=>{ev.stopPropagation();editor.openForLake(l);});
-    acts.append(rb,mb,nb,fb);d.append(acts);
+    const sb=el('button','btn','Share');sb.title='Send a link that opens this lake';sb.addEventListener('click',ev=>{ev.stopPropagation();shareLake(l);});
+    acts.append(rb,mb,nb,fb,sb);d.append(acts);
     const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
     if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,'Reports'));
       d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));}
@@ -535,10 +537,30 @@ function showPop(r){popFor=r;pop.replaceChildren();
   if(r.photo){const url=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;
     const a=el('a','pphoto');a.href=url;a.target='_blank';a.rel='noopener';const im=new Image();im.src=url;im.alt='Photo of the ice with this report';im.loading='lazy';a.append(im);pop.append(a);}
   pop.append(el('p','warn','Posted by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
-  if(user&&r.user===user.id){const d=el('button','btn','Delete my reading');d.style.marginTop='8px';d.onclick=()=>deleteReading(r);pop.append(d);}
-  else{const f=el('button','link flaglink','Report this');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pop.append(f);}
+  const pa=el('div','popacts');
+  const sh=el('button','link','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
+  if(user&&r.user===user.id){const d=el('button','btn','Delete my reading');d.onclick=()=>deleteReading(r);pa.append(d);}
+  else{const f=el('button','link flaglink','Report this');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pa.append(f);}
+  pop.append(pa);
   pop.hidden=false;placePop();}
 function hidePop(){popFor=null;pop.hidden=true;}
+
+/* ---------- sharing ---------- */
+const APP_TEXT='Free ice-thickness reports for Minnesota lakes. See what people measured and add your own.';
+function shareApp(){openShare({url:shareLink(),title:'IceBuddy',text:APP_TEXT,heading:'Share IceBuddy',
+  lead:'Send IceBuddy to a friend, post it to your fishing group, or let someone scan the code.'});}
+function shareLake(l){const name=label(l);
+  const text=l.avg!=null?`${name}: about ${fmt(l.avg)} in of ice from ${l.n} ${l.n===1?'report':'reports'} on IceBuddy. Ice is never guaranteed safe.`
+    :`Ice reports for ${name} on IceBuddy.`;
+  openShare({url:shareLink(l.id),title:name+' ice on IceBuddy',text,heading:'Share '+name,signName:name,
+    lead:'The link opens IceBuddy right on this lake, with the latest reports.'});}
+function shareReport(r){const name=label(lakeInfo(r.lake)),when=new Date(refT()-r.ageH*3.6e6);
+  const day=when.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+  openShare({url:shareLink(r.lake,r.id),title:name+' ice report on IceBuddy',
+    text:`${fmt(r.inches)} in of ice reported on ${name} (${day}) on IceBuddy. Ice is never guaranteed safe.`,
+    heading:'Share this report',signName:name,lead:`The link opens ${name} on this ${fmt(r.inches)} in report.`});}
+$('#shareApp').addEventListener('click',shareApp);
+initShare(toast);
 let adding=false;
 function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,ms);}
 
@@ -1011,9 +1033,16 @@ safetyCheck();
 await mapLoaded;
 await loadGeoms(reported());
 syncStates();renderList();draw();
-// a notification links to ?lake=<id>
-const deep=new URLSearchParams(location.search).get('lake');
-if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',location.pathname);selectLake(deep,true);}
+// a notification or a shared link opens ?lake=<id>, and a shared report adds &r=<report id>
+const deepQ=new URLSearchParams(location.search),deep=deepQ.get('lake'),deepR=deepQ.get('r');
+if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',location.pathname);
+  await selectLake(deep,true);
+  if(deepR&&/^[A-Za-z0-9-]{1,64}$/.test(deepR)){
+    const r=reports.find(x=>String(x.id)===deepR);
+    if(r){const go=()=>{map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,
+        offset:[0,innerHeight*(wide()?0.62:0.45)-innerHeight/2]});map.once('moveend',()=>showPop(r));};
+      map.isMoving()?map.once('moveend',go):go();}
+    else setTimeout(()=>toast('That report is older than 30 days or was removed, so it isn’t on the map now. Here are the latest reports for this lake.',6000),1600);}}
 setInterval(()=>{if(!document.hidden)refresh();},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 if('serviceWorker' in navigator&&import.meta.env.PROD)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});
