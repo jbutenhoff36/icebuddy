@@ -66,6 +66,9 @@
     ]
   },
   "exclude_name_pattern": "\\b(sewage|lagoons?|treatment|settling|tailings?)\\b",
+  "exclude_lake_number_files": [
+    "mn_not_water.json"
+  ],
   "exclude_masks": [
     {
       "path": "mn_not_lakes.geojson",
@@ -98,7 +101,7 @@
     "Innundation Area"
   ],
   "join_gap_m": 2,
-  "_notes": "sub_flag Y rows are sub-basins (bays) that overlap their parent lake; outside_mn Y rows are the Canadian/Wisconsin parts of border lakes. Islands are already holes in the lake shapes. patches adds water DNR is missing, traced from USGS NAIP imagery with tools/trace_water.py (Warroad River harbor). join_kinds: touching unnumbered river and backwater pieces become one water body; join_only_kinds are kept only when they join a river. exclude_name_pattern drops basins whose own DNR name says sewage/lagoon/treatment/settling/tailings. John (2026-12-10): rather extra than missing, so only confirmed non-lakes are dropped; detention dams and unlisted ponds stay. exclude_masks is a second check against OpenStreetMap (tools/fetch_not_lakes.py): wastewater areas are dropped; stormwater/industrial/landfill/aquaculture overlaps are only listed in build_report.md for review.",
+  "_notes": "sub_flag Y rows are sub-basins (bays) that overlap their parent lake; outside_mn Y rows are the Canadian/Wisconsin parts of border lakes. Islands are already holes in the lake shapes. patches adds water DNR is missing, traced from USGS NAIP imagery with tools/trace_water.py (Warroad River harbor). join_kinds: touching unnumbered river and backwater pieces become one water body; join_only_kinds are kept only when they join a river. exclude_name_pattern drops basins whose own DNR name says sewage/lagoon/treatment/settling/tailings. John (2026-12-10): rather extra than missing, so only confirmed non-lakes are dropped; detention dams and unlisted ponds stay. exclude_masks is a second check against OpenStreetMap (tools/fetch_not_lakes.py): wastewater areas are dropped; stormwater/industrial/landfill/aquaculture overlaps are only listed in build_report.md for review. exclude_lake_number_files lists DNR basins confirmed dry on imagery (bogs/meadows from old topo maps).",
   "lake_first_names": [
     "Minnetonka",
     "Winnibigoshish",

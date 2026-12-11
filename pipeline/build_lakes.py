@@ -127,6 +127,14 @@ def prepare(gdf, cfg):
                            lake_number(getattr(r, col["lake_number"])) if col["lake_number"] else "", "", where(r.geometry, gdf.crs)))
         print(f"  dropped {bad.sum():,} shapes whose DNR name marks them as sewage/treatment/tailings basins")
         gdf = gdf[~bad]
+    for rel in cfg.get("exclude_lake_number_files", []):
+        nums = set(json.load(open(region_file(cfg, rel)))["lake_numbers"])
+        bad = gdf[col["lake_number"]].map(lake_number).isin(nums)
+        for r in gdf[bad].itertuples():
+            REVIEW.append(("dropped", f"no open water on imagery ({rel})", clean_str(getattr(r, col["name"])),
+                           lake_number(getattr(r, col["lake_number"])), "", where(r.geometry, gdf.crs)))
+        print(f"  dropped {bad.sum():,} basins listed in {rel} (no open water on imagery)")
+        gdf = gdf[~bad]
     gdf = drop_masked(gdf, cfg, col)
     gdf = add_patches(gdf, cfg, col)
 
