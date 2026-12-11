@@ -96,7 +96,7 @@ let reports=[];
 const DAY=864e5;
 let range={mode:'now',from:0,to:0};   // from/to in ms; to is the end of the last day picked
 const isHist=()=>range.mode!=='now';
-const live=()=>range.mode==='now'||range.mode==='week';
+const live=()=>['now','day','week','all'].includes(range.mode);
 // In a past range, ages count back from the newest report in it, so the map shades it like it looked that day.
 let histRef=0;
 const refT=()=>isHist()?histRef:Date.now();
@@ -107,7 +107,9 @@ function winterOf(t){const d=new Date(t);const y=d.getMonth()>=6?d.getFullYear()
 function setRange(mode){
   const now=Date.now();range.mode=mode;
   if(mode==='now'){range.from=now-30*DAY;range.to=now;}
+  else if(mode==='day'){range.from=now-DAY;range.to=now;}
   else if(mode==='week'){range.from=dayStart(now-6*DAY);range.to=now;}
+  else if(mode==='all'){range.from=new Date(2000,0,1).getTime();range.to=now;}
   else if(mode==='winter'){[range.from,range.to]=winterOf(now);}
   else if(mode==='lastwinter'){const y=new Date(winterOf(now)[0]).getFullYear();[range.from,range.to]=winterOf(new Date(y-1,11,1).getTime());}
   else if(mode==='custom'){
@@ -120,6 +122,8 @@ function setRange(mode){
   const tag=$('#histTag');tag.hidden=!isHist();tag.textContent=isHist()?rangeTxt():'';
 }
 function rangeTxt(){
+  if(range.mode==='all')return 'All dates';
+  if(range.mode==='day')return 'Last 24 hours';
   const o={month:'short',day:'numeric'},a=new Date(range.from),b=new Date(Math.min(range.to,Date.now()));
   if(a.getFullYear()!==b.getFullYear()||a.getFullYear()!==new Date().getFullYear())o.year='numeric';
   return a.toLocaleDateString(undefined,o)+' – '+b.toLocaleDateString(undefined,o);
@@ -139,45 +143,65 @@ async function loadReports(){
     ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,mod:!!r.hidden_at,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
 }
 const recency=h=>Math.exp(-h/96);
-/* How much an older report still counts next to the newest one on its lake.
-   Thin ice grows fast (Stefan: growth ~ 1/thickness), so a thin reading goes out of date fast:
-   at ~20 freezing degree-days a day, 2 in is about an inch behind after ~13 h, 12 in after ~80 h.
-   The time constant follows that (6.7 h per inch, 12 h to 96 h), and counts from the lake's newest
-   report, so reports from one outing count equally and an old thin reading can't drag down a new one. */
+/* ---------- how reports combine (see docs/ice-rules.md) ----------
+   1. Growth: an older report fades behind a newer one at least about as thick (>= its inches - 1).
+      Thin ice grows fast (Stefan: growth ~ 1/thickness), so the time constant is 6.7 h per inch, 12–96 h:
+      2 in is about an inch behind after ~13 h, 12 in after ~80 h. Each extra newer, thicker report (12 h+ newer) halves it again.
+      Ice rarely thins until it breaks up, so a newer thinner report never replaces an older thick one.
+   2. Odd ones out: a report more than max(3 in, 30%) away from the lake average (allowing for growth since)
+      counts x0.25 until 2 more reports within max(2 in, 20%) of it, inside 48 h, agree, or someone confirms it.
+   3. Thin spots: reports under 4 in, or odd thin ones, keep a solid spot on the map (see drawSpots). */
 const keepH=inches=>Math.min(96,Math.max(12,6.7*inches));
-const freshAt=(r,newestH)=>Math.exp(-Math.max(0,r.ageH-newestH)/keepH(r.inches));
-// Only a newer report at least about as thick replaces an older one: ice rarely thins until it breaks up,
-// so a thin report after thick ice is most likely a bad reading or a local thin spot. That spot is flagged
-// on the lake instead of dragging the average down. On the map, only reports within NEAR_M replace a pin.
-const NEAR_M=2000;
-const THIN_GAP=v=>Math.max(3,0.3*v);
-const fresh=r=>freshAt(r,r.near??r.ageH);
+const freshAt=(r,newestH,n=1)=>Math.exp(-Math.max(0,r.ageH-newestH)/keepH(r.inches))*Math.pow(0.5,Math.max(0,n-1));
+const NEAR_M=2000,SPOT_M=150,RED_IN=4;
+const ODD_GAP=v=>Math.max(3,0.3*v),AGREE=v=>Math.max(2,0.2*v);
+const GROW_FAST=19.2;   // in^2 per day: fast growth (bare ice, ~30 freezing degree-days a day), for "could it have grown that much"
+const fresh=r=>r.near==null?1:freshAt(r,r.near,r.nNear);
+const distM=(a,b)=>{const k=Math.cos(a.lat*Math.PI/180),dx=(b.lon-a.lon)*k*111320,dy=(b.lat-a.lat)*110540;return Math.sqrt(dx*dx+dy*dy);};
 /* Trust: how much a report counts toward the lake average, on top of recency.
    Same numbers as supabase/functions/notify-alerts. */
 const TRUST={hidden:0,confirmed:1.25,flagged:0.25,disputed:0.5,normal:1};
 function trustOf(r){
   if(r.mod||(r.d>=3&&r.d>r.c))return 'hidden';
   if(r.c>r.d)return 'confirmed';
-  if(r.flag)return 'flagged';
+  if(r.flag&&!(r.flag==='outlier'&&r.agreed))return 'flagged';
   if(r.d>r.c)return 'disputed';
   return 'normal';}
 const trust=r=>TRUST[trustOf(r)];
 const shown=r=>trust(r)>0||(user&&r.user===user.id);
 function stats(){
-  for(const l of lakes.values()){l.n=0;l.avg=null;l.thin=null;}
-  const by=new Map();for(const r of reports){if(!trust(r))continue;(by.get(r.lake)||by.set(r.lake,[]).get(r.lake)).push(r);}
-  for(const [id,rs] of by){const l=lakeInfo(id);l.newest=Math.min(...rs.map(r=>r.ageH));let sw=0,s=0;
-    for(const r of rs){let sup=r.ageH;r.near=r.ageH;const k=Math.cos(r.lat*Math.PI/180);
-      for(const o of rs)if(o.ageH<r.ageH&&o.inches>=r.inches-1){if(o.ageH<sup)sup=o.ageH;
-        const dx=(o.lon-r.lon)*k*111320,dy=(o.lat-r.lat)*110540;if(dx*dx+dy*dy<NEAR_M*NEAR_M&&o.ageH<r.near)r.near=o.ageH;}
-      r.lw=freshAt(r,sup)*trust(r);sw+=r.lw;s+=r.lw*r.inches;}
-    // A lone thin report after thicker ones counts like an unconfirmed one (x0.25), unless someone confirms it
-    // or several thin reports agree (ice going bad, not one bad reading).
-    const a1=s/sw,g=THIN_GAP(a1),low=rs.filter(r=>a1-r.inches>=g&&trustOf(r)!=='confirmed'&&r.lw>0.05&&rs.some(o=>o.ageH>r.ageH&&o.inches-r.inches>=g));
-    if(low.length&&low.length<=Math.max(1,Math.floor(rs.filter(r=>r.lw>0.05).length/4))){sw=0;s=0;for(const r of rs){const w=r.lw*(low.includes(r)?0.25:1);sw+=w;s+=w*r.inches;}}
-    l.n=rs.length;l.avg=s/sw;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));
-    // A fresh report well under the average: a real hazard where it was taken, even if it doesn't move the average.
-    l.thin=rs.filter(r=>r.ageH<=48&&l.avg-r.inches>=THIN_GAP(l.avg)).sort((a,b)=>a.inches-b.inches)[0]||null;}
+  for(const l of lakes.values()){l.n=0;l.avg=null;}
+  const by=new Map();for(const r of reports){r.agreed=false;r.odd=null;r.near=null;if(!trust(r))continue;(by.get(r.lake)||by.set(r.lake,[]).get(r.lake)).push(r);}
+  for(const [id,rs] of by){const l=lakeInfo(id);l.newest=Math.min(...rs.map(r=>r.ageH));
+    // agreement: 2+ other reports within AGREE inches and 48 h (anywhere on the lake)
+    for(const r of rs){let n=0;for(const o of rs)if(o!==r&&Math.abs(o.ageH-r.ageH)<=48&&Math.abs(o.inches-r.inches)<=AGREE(r.inches))n++;r.agreed=n>=2;}
+    let sw=0,s=0;
+    for(const r of rs){let sup=r.ageH,n=0,nl=0;r.near=r.ageH;r.nNear=0;
+      for(const o of rs)if(o.ageH<r.ageH&&o.inches>=r.inches-1){if(r.ageH-o.ageH>=12)n++;if(o.ageH<sup)sup=o.ageH;
+        if(distM(r,o)<NEAR_M){r.nNear++;if(o.ageH<r.near)r.near=o.ageH;}}
+      r.lw=freshAt(r,sup,n)*trust(r);sw+=r.lw;s+=r.lw*r.inches;}
+    // Odd ones out: compare each report with the rest of the lake (leaving out it and the reports that agree
+    // with it), with that average grown (or not) to the report's time.
+    const a1=s/sw;sw=0;s=0;
+    for(const r of rs){let ow=0,os=0,ot=0;
+      for(const o of rs)if(o!==r&&!(Math.abs(o.ageH-r.ageH)<=48&&Math.abs(o.inches-r.inches)<=AGREE(r.inches))){ow+=o.lw;os+=o.lw*o.inches;ot+=o.lw*o.ageH;}
+      r.odd=null;
+      if(ow>0.05){const a=os/ow,dd=(ot/ow-r.ageH)/24,g=ODD_GAP(a);   // dd: days after the rest's typical report
+        const hi=dd>0?Math.sqrt(a*a+GROW_FAST*dd):a,lo=dd<0?Math.sqrt(Math.max(0,a*a+GROW_FAST*dd)):a;
+        r.odd=r.inches<lo-g?'thin':r.inches>hi+g?'thick':null;}
+      const w=r.lw*(r.odd&&!r.agreed&&trustOf(r)!=='confirmed'?0.25:1);sw+=w;s+=w*r.inches;}
+    l.n=rs.length;l.avg=sw?s/sw:a1;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));}
+  spots=reports.filter(r=>shown(r)&&trust(r)>0&&(r.inches<RED_IN||r.odd==='thin')).map(spotOf).filter(sp=>sp.a>0.04);
+}
+/* A thin spot stays solid for 24 h (72 h when 3+ reports within SPOT_M agree), fading after.
+   Newer, thicker reports within SPOT_M clear it: fully once there are as many of them as the spot had (up to 3). */
+let spots=[];
+function spotOf(r){
+  const near=reports.filter(o=>o!==r&&trust(o)>0&&o.lake===r.lake&&distM(r,o)<SPOT_M);
+  const n=1+near.filter(o=>Math.abs(o.ageH-r.ageH)<=72&&Math.abs(o.inches-r.inches)<=AGREE(r.inches)).length;
+  const over=near.filter(o=>o.ageH<r.ageH&&o.inches>=r.inches+AGREE(r.inches)).length,need=Math.min(3,n);
+  const a=Math.exp(-r.ageH/(n>=3?72:24))*(over>=need?0.12:1-0.6*over/need);
+  return {r,n,a};
 }
 stats();
 const reported=()=>[...lakes.values()].filter(l=>l.avg!=null);
@@ -320,6 +344,7 @@ function draw(){
       ctx.restore();
     }
   }
+  drawSpots(z);
   if(pa>0.01){
     const big=z>=12.2,r=big?11:7;
     ctx.lineWidth=2;ctx.strokeStyle=css('--panel-solid');
@@ -342,6 +367,19 @@ function draw(){
 }
 map.on('render',draw);
 
+/* Thin spots: a solid dot about 25 yd across on the ground, never smaller than a few pixels, so thin ice
+   stands out at every zoom. Fades with age; see spotOf. */
+function drawSpots(z){
+  if(!spots.length)return;
+  ctx.lineWidth=1.5;
+  for(const sp of spots){const r=sp.r,p=map.project([r.lon,r.lat]);if(p.x<-30||p.y<-30||p.x>W+30||p.y>H+30)continue;
+    const rad=Math.max(23/mpp(r.lat,z),z<8?4.5:6);
+    ctx.globalAlpha=sp.a;
+    if(sp.n>=3){ctx.beginPath();ctx.arc(p.x,p.y,rad*1.9,0,Math.PI*2);ctx.fillStyle=iceCSS(r.inches);ctx.globalAlpha=sp.a*0.35;ctx.fill();ctx.globalAlpha=sp.a;}
+    ctx.beginPath();ctx.arc(p.x,p.y,rad,0,Math.PI*2);ctx.fillStyle=iceCSS(r.inches);ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.85)';ctx.stroke();}
+  ctx.globalAlpha=1;
+}
 function updateMode(z){
   const m=z<7.8?0:z<10.1?1:2;
   $('#modeName').textContent=['Lake averages','Blended readings','Individual readings'][m];
@@ -372,7 +410,6 @@ function lakeRow(l,detail){
   const flags=el('span','flags');
   if(l.avg!=null&&l.max-l.min>=8)flags.append(el('span','flag warn','Wide range'));
   if(!isHist()&&l.avg!=null&&l.newest>96)flags.append(el('span','flag','Stale'));
-  if(!isHist()&&l.thin){const f=el('span','flag warn','Thin spot');f.title=`${fmt(l.thin.inches)} in reported ${ago(l.thin.ageH)}, well under the lake average`;flags.append(f);}
   li.append(sw,el('span','nm',label(l)),avg,meta,flags);
   if(detail){
     const d=el('div','detail');
@@ -386,8 +423,7 @@ function lakeRow(l,detail){
     acts.append(rb,mb,nb,fb);d.append(acts);
     const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
     if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,'Reports'));
-      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));
-      if(!isHist()&&l.thin)d.append(el('p','thinnote',`Thin spot: ${fmt(l.thin.inches)} in was reported ${ago(l.thin.ageH)}, well under the ${fmt(l.avg)} in average. It may be a bad reading, but treat that area as thin until someone checks it.`));}
+      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));}
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.`));
     const w=el('p','safewarn');w.append('No ice is guaranteed safe. Reports can be wrong or old. ');
     const a=el('a',null,'DNR ice safety');a.href='https://www.dnr.state.mn.us/safety/ice/index.html';a.target='_blank';a.rel='noopener';

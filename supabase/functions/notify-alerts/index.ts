@@ -33,27 +33,36 @@ function trust(r: Row) {
 // Same weighting as the app (src/main.js keepH/stats): an older report fades next to newer ones,
 // thin readings fastest, since thin ice grows fastest.
 const keepH = (inches: number) => Math.min(96, Math.max(12, 6.7 * inches));
-// Only a newer report at least about as thick replaces an older one (a thin report after thick ice is
-// most likely a bad reading or a local thin spot).
+const ODD_GAP = (v: number) => Math.max(3, 0.3 * v), AGREE = (v: number) => Math.max(2, 0.2 * v), GROW_FAST = 19.2;
+// Same rules as the app (src/main.js stats, docs/ice-rules.md), lake-wide:
+// 1. an older report fades behind newer ones at least about as thick (6.7 h per inch, 12–96 h; halved per extra one 12 h+ newer);
+// 2. a report far from the rest of the lake (allowing for growth) counts x0.25 until 2 more agree within 48 h, or it's confirmed.
 function average(rows: Row[]) {
-  if (!rows.length) return null;
-  const rs = rows.map((r) => ({ t: Date.parse(r.observed_at), h: Number(r.inches), tr: trust(r), conf: r.confirms > r.disputes, w: 0 }));
+  const rs = rows.map((r) => ({ age: (Date.now() - Date.parse(r.observed_at)) / 3.6e6, h: Number(r.inches), r, w: 0, agreed: false }))
+    .filter((x) => trust(x.r) > 0);
+  if (!rs.length) return null;
+  for (const x of rs) x.agreed = rs.filter((o) => o !== x && Math.abs(o.age - x.age) <= 48 && Math.abs(o.h - x.h) <= AGREE(x.h)).length >= 2;
+  // an "outlier" flag stops counting once 2 more reports agree with it
+  const tr = (x: typeof rs[number]) => (x.r.flag === "outlier" && x.agreed && trust(x.r) === 0.25 ? (x.r.disputes > x.r.confirms ? 0.5 : 1) : trust(x.r));
+  for (const x of rs) {
+    let sup = x.age, n = 0;
+    for (const o of rs) if (o.age < x.age && o.h >= x.h - 1) { if (x.age - o.age >= 12) n++; if (o.age < sup) sup = o.age; }
+    x.w = Math.exp(-(x.age - sup) / keepH(x.h)) * Math.pow(0.5, Math.max(0, n - 1)) * tr(x);
+  }
   let sw = 0, s = 0;
-  for (const r of rs) {
-    let sup = r.t;
-    for (const o of rs) if (o.t > sup && o.h >= r.h - 1) sup = o.t;
-    r.w = Math.exp(-(sup - r.t) / 3.6e6 / keepH(r.h)) * r.tr;
-    sw += r.w; s += r.w * r.h;
+  for (const x of rs) {
+    let ow = 0, os = 0, ot = 0;
+    for (const o of rs) if (o !== x && !(Math.abs(o.age - x.age) <= 48 && Math.abs(o.h - x.h) <= AGREE(x.h))) { ow += o.w; os += o.w * o.h; ot += o.w * o.age; }
+    let odd = false;
+    if (ow > 0.05) {
+      const a = os / ow, dd = (ot / ow - x.age) / 24, g = ODD_GAP(a);
+      const hi = dd > 0 ? Math.sqrt(a * a + GROW_FAST * dd) : a, lo = dd < 0 ? Math.sqrt(Math.max(0, a * a + GROW_FAST * dd)) : a;
+      odd = x.h < lo - g || x.h > hi + g;
+    }
+    const w = x.w * (odd && !x.agreed && x.r.confirms <= x.r.disputes ? 0.25 : 1);
+    sw += w; s += w * x.h;
   }
-  if (!sw) return null;
-  // A lone thin report after thicker ones counts x0.25 unless confirmed or several agree (as in the app).
-  const a1 = s / sw, g = Math.max(3, 0.3 * a1);
-  const low = rs.filter((r) => a1 - r.h >= g && !r.conf && r.w > 0.05 && rs.some((o) => o.t < r.t && o.h - r.h >= g));
-  if (low.length && low.length <= Math.max(1, Math.floor(rs.filter((r) => r.w > 0.05).length / 4))) {
-    sw = 0; s = 0;
-    for (const r of rs) { const w = r.w * (low.includes(r) ? 0.25 : 1); sw += w; s += w * r.h; }
-  }
-  return Math.round((s / sw) * 2) / 2;
+  return sw ? Math.round((s / sw) * 2) / 2 : null;
 }
 // "gte" / "lte" are the stored names; the app shows them as "greater than" / "less than", so compare strictly.
 const meets = (v: number | null, op: string, t: number) => v != null && (op === "gte" ? v > t : v < t);
