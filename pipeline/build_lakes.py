@@ -112,6 +112,23 @@ def prepare(gdf, cfg):
     if col["kind"] and cfg.get("keep_kinds"):
         keep = {k.lower() for k in cfg["keep_kinds"]}
         gdf = gdf[gdf[col["kind"]].astype(str).str.lower().isin(keep)]
+    need = {k.lower() for k in cfg.get("require_lake_number", [])}
+    if need and col["lake_number"]:
+        has_num = gdf[col["lake_number"]].map(lake_number) != ""
+        drop = gdf[col["kind"]].astype(str).str.lower().isin(need) & ~has_num
+        print(f"  dropped {drop.sum():,} {sorted(need)} shapes with no DNR lake number (not in DNR's lake list)")
+        gdf = gdf[~drop]
+    pat = cfg.get("exclude_name_pattern")
+    if pat and col["name"]:
+        import re
+        bad = gdf[col["name"]].map(clean_str).str.contains(re.compile(pat, re.I))
+        for r in gdf[bad].itertuples():
+            REVIEW.append(("dropped", "DNR name says not a lake", clean_str(getattr(r, col["name"])),
+                           lake_number(getattr(r, col["lake_number"])) if col["lake_number"] else "", "", where(r.geometry, gdf.crs)))
+        print(f"  dropped {bad.sum():,} shapes whose DNR name marks them as sewage/treatment/tailings basins")
+        gdf = gdf[~bad]
+    gdf = drop_masked(gdf, cfg, col)
+    gdf = add_patches(gdf, cfg, col)
 
     utm = gdf.to_crs(26915)                          # UTM 15N: Minnesota's working projection, for true areas
     gdf["acres"] = utm.geometry.area / 4046.8564224
@@ -121,6 +138,7 @@ def prepare(gdf, cfg):
     gdf["_kind"] = gdf[col["kind"]].map(clean_str) if col["kind"] else ""
     gdf["_uid"] = gdf[col["uid"]].map(lake_number).str.lstrip("0") if col["uid"] else ""
     gdf = gdf.to_crs(4326)
+    gdf = join_river_pieces(gdf, cfg)
 
     # Parts that share a DNR lake number are one lake. Everything else stays separate.
     numbered = gdf[gdf["_num"] != ""]
@@ -154,6 +172,117 @@ def prepare(gdf, cfg):
                 if k:
                     lakes.at[i, "id"] = f"{lakes.at[i, 'id']}-{k}"
     return lakes
+
+def region_file(cfg, rel):
+    return os.path.join(cfg["_dir"], rel)
+
+def add_patches(gdf, cfg, col):
+    """Hand-checked water the source is missing (traced from imagery), from region "patches" files.
+    Each feature needs a name and a kind; it is added as an unnumbered source row."""
+    for rel in cfg.get("patches", []):
+        p = gpd.read_file(region_file(cfg, rel)).to_crs(gdf.crs)
+        rows = gpd.GeoDataFrame({c: [None] * len(p) for c in gdf.columns if c != "geometry"}, geometry=p.geometry.values, crs=gdf.crs)
+        if col["name"]:
+            rows[col["name"]] = p["name"].values
+        if col["kind"]:
+            rows[col["kind"]] = p["kind"].values
+        gdf = gpd.GeoDataFrame(pd_concat([gdf, rows]), crs=gdf.crs)
+        print(f"  added {len(p)} patch shapes from {rel}")
+    return gdf
+
+def pd_concat(frames):
+    import pandas as pd
+    return pd.concat(frames, ignore_index=True)
+
+REVIEW = []   # (action, check, name, lake number, acres, lat/lon) for the build report
+
+def where(g, crs):
+    p = gpd.GeoSeries([g.representative_point()], crs=crs).to_crs(4326).iloc[0]
+    return f"{p.y:.4f}, {p.x:.4f}"
+
+def drop_masked(gdf, cfg, col):
+    """Second check against OpenStreetMap: drop source shapes that lie mostly inside an area mapped as
+    wastewater (sewage lagoons). Masks marked report_only are listed in the build report for a person
+    to check instead, because OSM's stormwater tags also catch some real, DNR-listed lakes."""
+    for m in cfg.get("exclude_masks", []):
+        mask = gpd.read_file(region_file(cfg, m["path"]))
+        if m.get("kinds"):
+            mask = mask[mask["kind"].isin(m["kinds"])]
+        mask = mask.to_crs(26915)
+        if not len(mask):
+            continue
+        utm = gdf.to_crs(26915).geometry
+        tree = STRtree(mask.geometry.values)
+        hit = []
+        for g in utm.values:
+            h = tree.query(g, predicate="intersects")
+            share = g.intersection(shapely.union_all(mask.geometry.values[h])).area / g.area if len(h) and g.area else 0
+            hit.append(share >= m.get("min_share", 0.5))
+        import pandas as pd
+        hit = pd.Series(hit, index=gdf.index)
+        label = f"{m['path']} ({', '.join(m.get('kinds', []))})"
+        for i in gdf.index[hit]:
+            if utm[i].area / 4046.8564224 >= cfg.get("min_acres", 0):
+                REVIEW.append(("flagged" if m.get("report_only") else "dropped", label,
+                               clean_str(gdf.at[i, col["name"]]) if col["name"] else "",
+                               lake_number(gdf.at[i, col["lake_number"]]) if col["lake_number"] else "",
+                               round(utm[i].area / 4046.8564224), where(gdf.at[i, "geometry"], gdf.crs)))
+        if m.get("report_only"):
+            print(f"  flagged {hit.sum():,} shapes mostly inside {label} for review")
+        else:
+            print(f"  dropped {hit.sum():,} shapes mostly inside {label}")
+            gdf = gdf[~hit]
+    return gdf
+
+def join_river_pieces(gdf, cfg):
+    """The source cuts rivers into separate shapes (at bridges, county lines, where a backwater starts).
+    Unnumbered pieces of the join_kinds that touch become one water body, unless both sides already carry
+    different names. The joined shape keeps the name and id of its largest named / numbered piece."""
+    kinds = {k.lower() for k in cfg.get("join_kinds", [])}
+    if not kinds:
+        return gdf
+    gdf = gdf.reset_index(drop=True)
+    idx = [i for i, (n, k) in enumerate(zip(gdf["_num"], gdf["_kind"])) if not n and k.lower() in kinds]
+    if not idx:
+        return gdf
+    utm = gdf.loc[idx].to_crs(26915).geometry.values
+    parent = {i: i for i in idx}
+    name = {i: gdf.at[i, "_name"] for i in idx}
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    tree = STRtree(utm)
+    pairs = tree.query(shapely.buffer(utm, cfg.get("join_gap_m", 2)), predicate="intersects")
+    for a, b in sorted(zip(*pairs), key=lambda p: -bool(name[idx[p[0]]] or name[idx[p[1]]])):
+        ra, rb = find(idx[a]), find(idx[b])
+        if ra == rb or (name[ra] and name[rb] and name[ra] != name[rb]):
+            continue
+        parent[rb] = ra
+        name[ra] = name[ra] or name[rb]
+    groups = {}
+    for i in idx:
+        groups.setdefault(find(i), []).append(i)
+    drop, joined = [], 0
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        sub = gdf.loc[members].sort_values("acres", ascending=False)
+        keep = sub.index[0]
+        gdf.at[keep, "geometry"] = shapely.union_all(sub.geometry.values)
+        gdf.at[keep, "acres"] = gpd.GeoSeries([gdf.at[keep, "geometry"]], crs=4326).to_crs(26915).area.iloc[0] / 4046.8564224
+        gdf.at[keep, "_name"] = name[find(keep)]
+        gdf.at[keep, "_uid"] = first_nonempty(sub._uid)
+        gdf.at[keep, "_kind"] = first_nonempty(sub[sub._kind != "Innundation Area"]._kind) or sub._kind.iloc[0]
+        drop += list(sub.index[1:])
+        joined += 1
+    print(f"  joined {len(drop) + joined:,} touching river pieces into {joined:,} water bodies")
+    gdf = gdf.drop(index=drop)
+    only = {k.lower() for k in cfg.get("join_only_kinds", [])}
+    alone = gdf["_kind"].str.lower().isin(only)
+    print(f"  dropped {alone.sum():,} {sorted(only)} shapes that join no river")
+    return gdf[~alone]
 
 WATER_WORDS = ("lake", "lac", "lacs", "river", "pond", "reservoir", "pit", "bay", "pool", "flowage",
                "basin", "slough", "marsh", "creek", "channel", "mine", "of the")
@@ -310,7 +439,10 @@ def write_report(lakes, cfg, out, n_tiles, n_index, src, layer, secs):
              "| File | Size |", "|---|---|",
              *[f"| {p} | {size(p)} |" for p in ("lakes.pmtiles", "lake_index.json", "lake_outlines.geojsonl")], "",
              "## Most repeated names (all kept as separate lakes)", "",
-             *[f"- {n}: {c}" for n, c in rep], ""]
+             *[f"- {n}: {c}" for n, c in rep], "",
+             "## Not-a-lake checks", "",
+             "| | Check | DNR name | DNR lake number | Acres | Lat, lon |", "|---|---|---|---|---|---|",
+             *[f"| {a} | {b} | {c} | {d} | {e} | {f} |" for a, b, c, d, e, f in REVIEW], ""]
     with open(os.path.join(out, "build_report.md"), "w") as f:
         f.write("\n".join(lines))
     print("\n".join(lines))
@@ -329,6 +461,7 @@ def main():
     if a.inspect:
         return describe(a.source)
     cfg = json.load(open(a.region))
+    cfg["_dir"] = os.path.dirname(os.path.abspath(a.region))
     out = a.out or os.path.join("dist", cfg["region_id"])
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
