@@ -146,8 +146,11 @@ const recency=h=>Math.exp(-h/96);
    report, so reports from one outing count equally and an old thin reading can't drag down a new one. */
 const keepH=inches=>Math.min(96,Math.max(12,6.7*inches));
 const freshAt=(r,newestH)=>Math.exp(-Math.max(0,r.ageH-newestH)/keepH(r.inches));
-// A pin is replaced only by newer reports near it (within NEAR_M), not by one across a big lake.
+// Only a newer report at least about as thick replaces an older one: ice rarely thins until it breaks up,
+// so a thin report after thick ice is most likely a bad reading or a local thin spot. That spot is flagged
+// on the lake instead of dragging the average down. On the map, only reports within NEAR_M replace a pin.
 const NEAR_M=2000;
+const THIN_GAP=v=>Math.max(3,0.3*v);
 const fresh=r=>freshAt(r,r.near??r.ageH);
 /* Trust: how much a report counts toward the lake average, on top of recency.
    Same numbers as supabase/functions/notify-alerts. */
@@ -161,13 +164,20 @@ function trustOf(r){
 const trust=r=>TRUST[trustOf(r)];
 const shown=r=>trust(r)>0||(user&&r.user===user.id);
 function stats(){
-  for(const l of lakes.values()){l.n=0;l.avg=null;}
+  for(const l of lakes.values()){l.n=0;l.avg=null;l.thin=null;}
   const by=new Map();for(const r of reports){if(!trust(r))continue;(by.get(r.lake)||by.set(r.lake,[]).get(r.lake)).push(r);}
   for(const [id,rs] of by){const l=lakeInfo(id);l.newest=Math.min(...rs.map(r=>r.ageH));let sw=0,s=0;
-    for(const r of rs){const w=freshAt(r,l.newest)*trust(r);sw+=w;s+=w*r.inches;
-      const k=Math.cos(r.lat*Math.PI/180);r.near=r.ageH;
-      for(const o of rs)if(o.ageH<r.near){const dx=(o.lon-r.lon)*k*111320,dy=(o.lat-r.lat)*110540;if(dx*dx+dy*dy<NEAR_M*NEAR_M)r.near=o.ageH;}}
-    l.n=rs.length;l.avg=s/sw;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));}
+    for(const r of rs){let sup=r.ageH;r.near=r.ageH;const k=Math.cos(r.lat*Math.PI/180);
+      for(const o of rs)if(o.ageH<r.ageH&&o.inches>=r.inches-1){if(o.ageH<sup)sup=o.ageH;
+        const dx=(o.lon-r.lon)*k*111320,dy=(o.lat-r.lat)*110540;if(dx*dx+dy*dy<NEAR_M*NEAR_M&&o.ageH<r.near)r.near=o.ageH;}
+      r.lw=freshAt(r,sup)*trust(r);sw+=r.lw;s+=r.lw*r.inches;}
+    // A lone thin report after thicker ones counts like an unconfirmed one (x0.25), unless someone confirms it
+    // or several thin reports agree (ice going bad, not one bad reading).
+    const a1=s/sw,g=THIN_GAP(a1),low=rs.filter(r=>a1-r.inches>=g&&trustOf(r)!=='confirmed'&&r.lw>0.05&&rs.some(o=>o.ageH>r.ageH&&o.inches-r.inches>=g));
+    if(low.length&&low.length<=Math.max(1,Math.floor(rs.filter(r=>r.lw>0.05).length/4))){sw=0;s=0;for(const r of rs){const w=r.lw*(low.includes(r)?0.25:1);sw+=w;s+=w*r.inches;}}
+    l.n=rs.length;l.avg=s/sw;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));
+    // A fresh report well under the average: a real hazard where it was taken, even if it doesn't move the average.
+    l.thin=rs.filter(r=>r.ageH<=48&&l.avg-r.inches>=THIN_GAP(l.avg)).sort((a,b)=>a.inches-b.inches)[0]||null;}
 }
 stats();
 const reported=()=>[...lakes.values()].filter(l=>l.avg!=null);
@@ -290,19 +300,16 @@ function draw(){
       const cell=Math.max(3,Math.min(8,Math.round(Math.sqrt((x1-x0)*(y1-y0)/9000))));
       const gw=Math.ceil((x1-x0)/cell),gh=Math.ceil((y1-y0)/cell);
       const R=radiusM/mpp(l.center[1],z);
-      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,trust(r),recency(r.ageH)*trust(r),r.ageH,keepH(r.inches)];})
+      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,fresh(r)*trust(r),recency(r.ageH)*trust(r)];})
         .filter(p=>p[0]>x0-3*R&&p[0]<x1+3*R&&p[1]>y0-3*R&&p[1]<y1+3*R);
       off.width=gw;off.height=gh;
       const img=octx.createImageData(gw,gh),d=img.data;
-      const inv=1/(R*R),W0=0.06,cut=9*R*R,near2=4*R*R;
+      const inv=1/(R*R),W0=0.06,cut=9*R*R;
       for(let j=0;j<gh;j++){const py=y0+(j+.5)*cell;
         for(let i=0;i<gw;i++){const px=x0+(i+.5)*cell;
           // Colour from newest-first weights; how solid it looks from how recent the reports are.
-          // Older reports give way to newer ones close to this spot (within 2 blend radii).
-          let nH=Infinity;for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py;if(dx*dx+dy*dy<near2&&pts[k][5]<nH)nH=pts[k][5];}
           let sw=0,s=0,sa=0;
-          for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),
-            w=pts[k][3]*g*(pts[k][5]>nH?Math.exp(-(pts[k][5]-nH)/pts[k][6]):1);sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
+          for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),w=pts[k][3]*g;sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
           const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
           d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.62+0.38*Math.min(1,sa*1.4)));
         }}
@@ -365,6 +372,7 @@ function lakeRow(l,detail){
   const flags=el('span','flags');
   if(l.avg!=null&&l.max-l.min>=8)flags.append(el('span','flag warn','Wide range'));
   if(!isHist()&&l.avg!=null&&l.newest>96)flags.append(el('span','flag','Stale'));
+  if(!isHist()&&l.thin){const f=el('span','flag warn','Thin spot');f.title=`${fmt(l.thin.inches)} in reported ${ago(l.thin.ageH)}, well under the lake average`;flags.append(f);}
   li.append(sw,el('span','nm',label(l)),avg,meta,flags);
   if(detail){
     const d=el('div','detail');
@@ -378,7 +386,8 @@ function lakeRow(l,detail){
     acts.append(rb,mb,nb,fb);d.append(acts);
     const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
     if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,'Reports'));
-      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));}
+      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));
+      if(!isHist()&&l.thin)d.append(el('p','thinnote',`Thin spot: ${fmt(l.thin.inches)} in was reported ${ago(l.thin.ageH)}, well under the ${fmt(l.avg)} in average. It may be a bad reading, but treat that area as thin until someone checks it.`));}
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.`));
     const w=el('p','safewarn');w.append('No ice is guaranteed safe. Reports can be wrong or old. ');
     const a=el('a',null,'DNR ice safety');a.href='https://www.dnr.state.mn.us/safety/ice/index.html';a.target='_blank';a.rel='noopener';

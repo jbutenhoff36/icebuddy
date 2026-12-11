@@ -30,19 +30,30 @@ function trust(r: Row) {
   if (r.disputes > r.confirms) return 0.5;
   return 1;
 }
-// Same newest-first weighting as the app (src/main.js keepH/fresh): an older report fades next to the
-// lake's newest one, thin readings fastest, since thin ice grows fastest.
+// Same weighting as the app (src/main.js keepH/stats): an older report fades next to newer ones,
+// thin readings fastest, since thin ice grows fastest.
 const keepH = (inches: number) => Math.min(96, Math.max(12, 6.7 * inches));
+// Only a newer report at least about as thick replaces an older one (a thin report after thick ice is
+// most likely a bad reading or a local thin spot).
 function average(rows: Row[]) {
   if (!rows.length) return null;
-  const newest = Math.max(...rows.map((r) => Date.parse(r.observed_at)));
+  const rs = rows.map((r) => ({ t: Date.parse(r.observed_at), h: Number(r.inches), tr: trust(r), conf: r.confirms > r.disputes, w: 0 }));
   let sw = 0, s = 0;
-  for (const r of rows) {
-    const gapH = (newest - Date.parse(r.observed_at)) / 3.6e6;
-    const w = Math.exp(-gapH / keepH(Number(r.inches))) * trust(r);
-    sw += w; s += w * Number(r.inches);
+  for (const r of rs) {
+    let sup = r.t;
+    for (const o of rs) if (o.t > sup && o.h >= r.h - 1) sup = o.t;
+    r.w = Math.exp(-(sup - r.t) / 3.6e6 / keepH(r.h)) * r.tr;
+    sw += r.w; s += r.w * r.h;
   }
-  return sw ? Math.round((s / sw) * 2) / 2 : null;
+  if (!sw) return null;
+  // A lone thin report after thicker ones counts x0.25 unless confirmed or several agree (as in the app).
+  const a1 = s / sw, g = Math.max(3, 0.3 * a1);
+  const low = rs.filter((r) => a1 - r.h >= g && !r.conf && r.w > 0.05 && rs.some((o) => o.t < r.t && o.h - r.h >= g));
+  if (low.length && low.length <= Math.max(1, Math.floor(rs.filter((r) => r.w > 0.05).length / 4))) {
+    sw = 0; s = 0;
+    for (const r of rs) { const w = r.w * (low.includes(r) ? 0.25 : 1); sw += w; s += w * r.h; }
+  }
+  return Math.round((s / sw) * 2) / 2;
 }
 // "gte" / "lte" are the stored names; the app shows them as "greater than" / "less than", so compare strictly.
 const meets = (v: number | null, op: string, t: number) => v != null && (op === "gte" ? v > t : v < t);
