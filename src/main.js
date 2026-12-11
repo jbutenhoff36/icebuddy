@@ -139,6 +139,16 @@ async function loadReports(){
     ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,mod:!!r.hidden_at,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
 }
 const recency=h=>Math.exp(-h/96);
+/* How much an older report still counts next to the newest one on its lake.
+   Thin ice grows fast (Stefan: growth ~ 1/thickness), so a thin reading goes out of date fast:
+   at ~20 freezing degree-days a day, 2 in is about an inch behind after ~13 h, 12 in after ~80 h.
+   The time constant follows that (6.7 h per inch, 12 h to 96 h), and counts from the lake's newest
+   report, so reports from one outing count equally and an old thin reading can't drag down a new one. */
+const keepH=inches=>Math.min(96,Math.max(12,6.7*inches));
+const freshAt=(r,newestH)=>Math.exp(-Math.max(0,r.ageH-newestH)/keepH(r.inches));
+// A pin is replaced only by newer reports near it (within NEAR_M), not by one across a big lake.
+const NEAR_M=2000;
+const fresh=r=>freshAt(r,r.near??r.ageH);
 /* Trust: how much a report counts toward the lake average, on top of recency.
    Same numbers as supabase/functions/notify-alerts. */
 const TRUST={hidden:0,confirmed:1.25,flagged:0.25,disputed:0.5,normal:1};
@@ -153,8 +163,11 @@ const shown=r=>trust(r)>0||(user&&r.user===user.id);
 function stats(){
   for(const l of lakes.values()){l.n=0;l.avg=null;}
   const by=new Map();for(const r of reports){if(!trust(r))continue;(by.get(r.lake)||by.set(r.lake,[]).get(r.lake)).push(r);}
-  for(const [id,rs] of by){const l=lakeInfo(id);let sw=0,s=0;for(const r of rs){const w=recency(r.ageH)*trust(r);sw+=w;s+=w*r.inches;}
-    l.n=rs.length;l.avg=s/sw;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));l.newest=Math.min(...rs.map(r=>r.ageH));}
+  for(const [id,rs] of by){const l=lakeInfo(id);l.newest=Math.min(...rs.map(r=>r.ageH));let sw=0,s=0;
+    for(const r of rs){const w=freshAt(r,l.newest)*trust(r);sw+=w;s+=w*r.inches;
+      const k=Math.cos(r.lat*Math.PI/180);r.near=r.ageH;
+      for(const o of rs)if(o.ageH<r.near){const dx=(o.lon-r.lon)*k*111320,dy=(o.lat-r.lat)*110540;if(dx*dx+dy*dy<NEAR_M*NEAR_M)r.near=o.ageH;}}
+    l.n=rs.length;l.avg=s/sw;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));}
 }
 stats();
 const reported=()=>[...lakes.values()].filter(l=>l.avg!=null);
@@ -277,17 +290,21 @@ function draw(){
       const cell=Math.max(3,Math.min(8,Math.round(Math.sqrt((x1-x0)*(y1-y0)/9000))));
       const gw=Math.ceil((x1-x0)/cell),gh=Math.ceil((y1-y0)/cell);
       const R=radiusM/mpp(l.center[1],z);
-      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,recency(r.ageH)*trust(r)];})
+      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,trust(r),recency(r.ageH)*trust(r),r.ageH,keepH(r.inches)];})
         .filter(p=>p[0]>x0-3*R&&p[0]<x1+3*R&&p[1]>y0-3*R&&p[1]<y1+3*R);
       off.width=gw;off.height=gh;
       const img=octx.createImageData(gw,gh),d=img.data;
-      const inv=1/(R*R),W0=0.06,cut=9*R*R;
+      const inv=1/(R*R),W0=0.06,cut=9*R*R,near2=4*R*R;
       for(let j=0;j<gh;j++){const py=y0+(j+.5)*cell;
         for(let i=0;i<gw;i++){const px=x0+(i+.5)*cell;
-          let sw=0,s=0;
-          for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const w=pts[k][3]*Math.exp(-dd*inv);sw+=w;s+=w*pts[k][2];}
+          // Colour from newest-first weights; how solid it looks from how recent the reports are.
+          // Older reports give way to newer ones close to this spot (within 2 blend radii).
+          let nH=Infinity;for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py;if(dx*dx+dy*dy<near2&&pts[k][5]<nH)nH=pts[k][5];}
+          let sw=0,s=0,sa=0;
+          for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),
+            w=pts[k][3]*g*(pts[k][5]>nH?Math.exp(-(pts[k][5]-nH)/pts[k][6]):1);sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
           const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
-          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.62+0.38*Math.min(1,sw*1.4)));
+          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.62+0.38*Math.min(1,sa*1.4)));
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
@@ -301,14 +318,15 @@ function draw(){
     ctx.lineWidth=2;ctx.strokeStyle=css('--panel-solid');
     ctx.font='600 10px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
     const ids=new Set(visible.map(l=>l.id));
-    for(const rp of reports){if(!ids.has(rp.lake)||!shown(rp))continue;
+    // Oldest first, so the newest pins sit on top. Pins that newer reports have replaced shrink and fade.
+    for(let i=reports.length-1;i>=0;i--){const rp=reports[i];if(!ids.has(rp.lake)||!shown(rp))continue;
       const s=map.project([rp.lon,rp.lat]);if(s.x<-20||s.y<-20||s.x>W+20||s.y>H+20)continue;
-      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden';
-      ctx.globalAlpha=pa*(0.45+0.55*recency(rp.ageH))*(weak?0.7:1);
-      ctx.beginPath();ctx.arc(s.x,s.y,r+1.5,0,Math.PI*2);ctx.fillStyle='rgba(10,20,28,.45)';ctx.fill();
-      ctx.beginPath();ctx.arc(s.x,s.y,r,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();
+      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden',f=fresh(rp),rr=r*(0.6+0.4*f);
+      ctx.globalAlpha=pa*(0.25+0.75*Math.min(f,0.3+0.7*recency(rp.ageH)))*(weak?0.7:1);
+      ctx.beginPath();ctx.arc(s.x,s.y,rr+1.5,0,Math.PI*2);ctx.fillStyle='rgba(10,20,28,.45)';ctx.fill();
+      ctx.beginPath();ctx.arc(s.x,s.y,rr,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();
       if(weak){ctx.save();ctx.setLineDash([3,2.5]);ctx.strokeStyle='#f5a524';ctx.stroke();ctx.restore();}else ctx.stroke();
-      if(big){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
+      if(big&&rr>=8){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
       pinsOnScreen.push([s.x,s.y,rp]);}
     ctx.globalAlpha=1;
   }
@@ -795,7 +813,7 @@ map.on('click',async e=>{
     return;
   }
   if(pinAlpha(map.getZoom())>0.3){let best=null,bd=18*18;
-    for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<bd){bd=d;best=r;}}
+    for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<=bd){bd=d;best=r;}}
     if(best){markup.closePop();showPop(best);selectLake(best.lake,false);return;}}
   hidePop();
   if(markup.click(e))return;

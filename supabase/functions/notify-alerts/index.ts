@@ -30,10 +30,18 @@ function trust(r: Row) {
   if (r.disputes > r.confirms) return 0.5;
   return 1;
 }
-const weight = (r: Row) => Math.exp(-(Date.now() - Date.parse(r.observed_at)) / 3.6e6 / 96) * trust(r);
+// Same newest-first weighting as the app (src/main.js keepH/fresh): an older report fades next to the
+// lake's newest one, thin readings fastest, since thin ice grows fastest.
+const keepH = (inches: number) => Math.min(96, Math.max(12, 6.7 * inches));
 function average(rows: Row[]) {
+  if (!rows.length) return null;
+  const newest = Math.max(...rows.map((r) => Date.parse(r.observed_at)));
   let sw = 0, s = 0;
-  for (const r of rows) { const w = weight(r); sw += w; s += w * Number(r.inches); }
+  for (const r of rows) {
+    const gapH = (newest - Date.parse(r.observed_at)) / 3.6e6;
+    const w = Math.exp(-gapH / keepH(Number(r.inches))) * trust(r);
+    sw += w; s += w * Number(r.inches);
+  }
   return sw ? Math.round((s / sw) * 2) / 2 : null;
 }
 // "gte" / "lte" are the stored names; the app shows them as "greater than" / "less than", so compare strictly.
