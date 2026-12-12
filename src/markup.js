@@ -165,11 +165,40 @@ async function load(force = false) {
     if (!/markups_in|schema cache|does not exist/i.test(error.message || '')) console.warn('markup', error);
     return;
   }
+  // Private markup friends sent you by link (see addShare). Your own shows through markups_in already.
+  let shared = [];
+  const tokens = sharedTokens();
+  if (tokens.length) {
+    const r = await supabase.rpc('shared_markups', { tokens });
+    if (my !== seq) return;
+    if (!r.error) { const have = new Set(data.map(m => m.id)); shared = r.data.filter(m => !have.has(m.id)); }
+  }
   // On the demo page, real markup (including what you just saved) shows alongside the made-up layout.
-  loadedBox = box; items = demo ? [...demoList, ...data] : data; show();
+  loadedBox = box; items = demo ? [...demoList, ...data, ...shared] : [...data, ...shared]; show();
   if (popAt) { const m = items.find(x => x.id === popAt.id); m ? openPop(m, popAt.lngLat) : closePop(); }
 }
 export function reload() { loadedBox = null; load(true); }
+
+/* ---------- private markup sent by link ----------
+   A friend's link (?mk=<token>) is remembered on this device, so their private markup keeps showing
+   (with their later changes) until they stop sharing or you remove it. */
+const SHARES = 'icebuddy.mkshares', TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function sharedTokens() { try { return (JSON.parse(localStorage.getItem(SHARES) || '[]') || []).filter(t => TOKEN.test(t)).slice(-20); } catch { return []; } }
+function saveTokens(list) { try { localStorage.setItem(SHARES, JSON.stringify(list.slice(-20))); } catch { } }
+export const validToken = t => TOKEN.test(t || '');
+/** Open a friend's link: returns what it holds ({n, by, bbox}), or null if it no longer works. */
+export async function addShare(token) {
+  if (!validToken(token)) return null;
+  const { data, error } = await supabase.rpc('shared_markups', { tokens: [token] });
+  if (error || !data?.length) return null;
+  if (!data[0].mine) saveTokens([...sharedTokens().filter(t => t !== token), token]);
+  let b = [180, 90, -180, -90];
+  const walk = c => { if (typeof c[0] === 'number') b = [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[0]), Math.max(b[3], c[1])]; else c.forEach(walk); };
+  for (const m of data) walk(m.geojson.coordinates);
+  reload();
+  return { n: data.length, by: data[0].by_name, mine: data[0].mine, bbox: b };
+}
+function removeShare(token) { saveTokens(sharedTokens().filter(t => t !== token)); closePop(); reload(); }
 /* Your own saved markup on a lake (for "Everything's the same today"). */
 export const mineOn = lakeId => items.filter(m => m.mine && m.lake_id === lakeId && !String(m.id).startsWith('demo-'));
 
@@ -198,13 +227,19 @@ function openPop(m, lngLat) {
     const bits = []; if (m.goods) bits.push(`${m.goods} said still good`); if (m.problems) bits.push(`${m.problems} reported a problem since`);
     box.append(el('div', 'l', bits.join(' · ')));
   }
-  if (m.visibility === 'private') box.append(el('div', 'tag priv', 'Private: only you can see this'));
+  if (m.share_token && !m.mine) box.append(el('div', 'tag priv', 'Private markup sent to you by link'));
+  else if (m.visibility === 'private') box.append(el('div', 'tag priv', 'Private: only you and friends you send a link to'));
   else if (m.mine && age >= HIDE_DAYS) box.append(el('div', 'tag priv', 'From last season, so only you see it now. Tap Still good to share it again.'));
   const fake = String(m.id).startsWith('demo-');
   if (fake) box.append(el('div', 'tag demo', 'Demo markup, not real'));
   box.append(el('p', 'warn', 'Drawn by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   if (m.mine && !fake && opts.ownerActions) opts.ownerActions(m, box);
   else if (!m.mine && opts.checkActions && m.visibility === 'public') opts.checkActions(m, box, fake);
+  if (m.share_token && !m.mine) {
+    const rm = el('button', 'link', 'Remove from my map'); rm.type = 'button';
+    rm.title = 'Stop showing this person’s private markup on this device';
+    rm.onclick = () => removeShare(m.share_token); box.append(rm);
+  }
   if (!m.mine && !fake && opts.flag) {
     const f = el('button', 'link flaglink', 'Report this'); f.type = 'button';
     f.onclick = () => opts.flag(m.id); box.append(f);
