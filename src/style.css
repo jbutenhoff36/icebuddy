@@ -55,6 +55,8 @@ button,input,select{font:inherit;color:inherit}
 #panel.collapsed #list{flex:none;overflow:visible;padding-top:0}
 #panel.collapsed #list .row[aria-selected="false"],#panel.collapsed #list>:not(.row){display:none}
 #panel.collapsed .p-head{border-bottom:0}
+/* Minimized: only the top bar, no lake info */
+#panel.min #list{display:none}
 .coll{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:0;background:transparent;padding:0;cursor:pointer;text-align:left}
 .coll svg{transition:transform .2s;color:var(--ink-3);flex:none}
 .coll[aria-expanded="false"] svg{transform:rotate(-90deg)}
@@ -417,3 +419,5 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
 .shareqr svg{width:100%;height:100%;display:block;border-radius:10px}
 .shareqr figcaption{font-size:12px;color:var(--ink-2);text-align:center;max-width:280px}
 #pop .popacts{display:flex;gap:14px;align-items:center;margin-top:6px;white-space:nowrap}
+/* Folded or minimized on a wide screen: icon-only Share and Search so the arrow stays inside the panel */
+@media (min-width:761px){#panel.collapsed .searchbtn .lbl,#panel.collapsed #shareApp .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}#panel.collapsed .searchbtn{padding-inline:9px}}

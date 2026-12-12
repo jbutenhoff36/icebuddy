@@ -131,17 +131,20 @@ function rangeTxt(){
 }
 async function loadReports(){
   if(live())setRange(range.mode);
-  let q=supabase.from('readings_history').select('id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes,hidden_at')
-    .gte('observed_at',new Date(range.from).toISOString());
-  // "Current" and "Last 7 days" run up to the present, so a report saved after the page loaded still shows.
-  if(!live())q=q.lte('observed_at',new Date(range.to).toISOString());
-  const {data,error}=await q.order('observed_at',{ascending:false}).range(0,4999);
+  const COLS='id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes,hidden_at';
+  const ask=cols=>{let q=supabase.from('readings_history').select(cols).gte('observed_at',new Date(range.from).toISOString());
+    // "Current" and "Last 7 days" run up to the present, so a report saved after the page loaded still shows.
+    if(!live())q=q.lte('observed_at',new Date(range.to).toISOString());
+    return q.order('observed_at',{ascending:false}).range(0,4999);};
+  let {data,error}=await ask(COLS+',edited_at');
+  // edited_at arrives with supabase/migrations/20261212_edit_own_reports.sql; until it's applied, load without it.
+  if(error&&error.code==='42703')({data,error}=await ask(COLS));
   if(error){console.warn('readings',error);toast('Could not load reports. Showing the map without them.');reports=[];return;}
   if(data.length===5000)toast('That date range has a lot of reports, so only the newest 5,000 are shown. Pick a shorter range to see the rest.',5000);
   histRef=data.length?Math.max(...data.map(r=>Date.parse(r.observed_at))):Math.min(Date.now(),range.to);
   const ref=refT();
   reports=data.map(r=>({id:r.id,lake:r.lake_id,user:r.user_id,lon:r.lon,lat:r.lat,inches:+r.inches,snow:r.snow_inches==null?null:+r.snow_inches,
-    ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,mod:!!r.hidden_at,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
+    ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,mod:!!r.hidden_at,edited:!!r.edited_at,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
 }
 const recency=h=>Math.exp(-h/96);
 /* ---------- how reports combine (see docs/ice-rules.md) ----------
@@ -467,7 +470,8 @@ async function selectLake(id,fly,props){
   if(fly&&l.bbox){map.fitBounds([[l.bbox[0],l.bbox[1]],[l.bbox[2],l.bbox[3]]],
     {padding:{top:70,bottom:wide()?70:innerHeight*0.48,left:wide()?390:30,right:wide()?60:30},maxZoom:12,duration:1400,essential:true});
     if(!wide())collapse(true);}
-  if(!fly&&!wide()&&$('#panel').classList.contains('collapsed'))collapse(false,false);
+  // A tap on a lake brings the panel back if it was folded down or minimized.
+  if(!fly&&(sheet==='min'||(sheet==='card'&&!wide())))setSheet('open',false);
   const row=document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);row&&row.scrollIntoView({block:wide()?'nearest':'start',behavior:'smooth'});
 }
 function clearSel(){selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();}
@@ -475,10 +479,21 @@ let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const f=document.querySelector('.row');f&&selectLake(f.dataset.id,true);}});
 $('#sort').addEventListener('change',renderList);
 
-/* panels remember open/closed per device */
-function collapse(c,save=true){$('#panel').classList.toggle('collapsed',c);$('#sheetBtn').setAttribute('aria-expanded',String(!c));
-  $('#sheetBtn').setAttribute('aria-label',c?'Show lake list':'Hide lake list');$('#sheetBtn').style.transform=c?'rotate(180deg)':'';if(save)store.set('list',c?'closed':'open');}
-$('#sheetBtn').addEventListener('click',()=>collapse(!$('#panel').classList.contains('collapsed')));
+/* The lake panel has three states:
+   open: the full lake list. card: only the selected lake (after picking one on a phone, or while reporting).
+   min: only the top bar, so the whole map shows. The arrow minimizes, and brings back what was there before.
+   Open or minimized is remembered per device. */
+let sheet='open',sheetBefore='open';
+function setSheet(st,save=true){
+  if(st==='min'&&sheet!=='min')sheetBefore=sheet;
+  sheet=st;const pn=$('#panel'),b=$('#sheetBtn'),down=st!=='open';
+  pn.classList.toggle('collapsed',down);pn.classList.toggle('min',st==='min');
+  b.setAttribute('aria-expanded',String(st!=='min'));
+  b.setAttribute('aria-label',st==='min'?'Show lake info':'Minimize lake info');b.title=b.getAttribute('aria-label');
+  b.style.transform=st==='min'?'rotate(180deg)':'';
+  if(save)store.set('list',st==='min'?'closed':'open');}
+const collapse=(c,save=true)=>setSheet(c?(sheet==='min'?'min':'card'):'open',save);
+$('#sheetBtn').addEventListener('click',()=>setSheet(sheet==='min'?(sheetBefore==='card'&&selected?'card':'open'):'min'));
 $('#searchBtn').addEventListener('click',()=>{collapse(false);const q=$('#q');q.focus();q.select();});
 function section(btn,box,key,openByDefault=true){
   const set=(open,save=true)=>{box.classList.toggle('closed',!open);btn.setAttribute('aria-expanded',String(open));if(save)store.set(key,open?'open':'closed');};
@@ -486,7 +501,7 @@ function section(btn,box,key,openByDefault=true){
   const saved=store.get(key);set(saved?saved==='open':openByDefault,false);
 }
 section($('#legendBtn'),$('#legend'),'legend',!matchMedia('(max-width:640px)').matches);
-if(store.get('list')==='closed')collapse(true,false);
+if(store.get('list')==='closed')setSheet('min',false);
 
 /* light / dark map */
 const MOON='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',SUN='M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z';
@@ -583,7 +598,7 @@ function showPop(r){popFor=r;pop.replaceChildren();
   const v=el('div','v icev',fmt(r.inches)+' in');v.style.setProperty('--sw',iceCSS(r.inches));
   const iceTxt={clear:'Clear ice',white:'White / snow ice',mixed:'Clear under white'}[r.ice]||'Ice type not given';
   const snowTxt=r.snow==null?'snow not given':r.snow?fmt(r.snow)+' in snow on top':'no snow';
-  const l=el('div','l',`${label(lakeInfo(r.lake))}\n${iceTxt} · ${snowTxt}\nReported ${ago(r.ageH)} by ${r.by||'an IceBuddy user'}`+(r.note?`\n“${r.note}”`:''));l.style.whiteSpace='pre-line';
+  const l=el('div','l',`${label(lakeInfo(r.lake))}\n${iceTxt} · ${snowTxt}\nReported ${ago(r.ageH)} by ${r.by||'an IceBuddy user'}`+(r.edited?' · edited':'')+(r.note?`\n“${r.note}”`:''));l.style.whiteSpace='pre-line';
   pop.append(x,v,l);
   const t=trustOf(r),mine=user&&r.user===user.id;
   const badge={confirmed:`✓ Confirmed by ${r.c} ${r.c===1?'person':'people'}`,
@@ -602,7 +617,8 @@ function showPop(r){popFor=r;pop.replaceChildren();
   pop.append(el('p','warn','Posted by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   const pa=el('div','popacts');
   const sh=el('button','link','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
-  if(user&&r.user===user.id){const d=el('button','btn','Delete my reading');d.onclick=()=>deleteReading(r);pa.append(d);}
+  if(user&&r.user===user.id){const e=el('button','btn','Edit');e.type='button';e.setAttribute('aria-label','Edit my report');e.onclick=()=>openEdit(r);
+    const d=el('button','btn','Delete');d.type='button';d.setAttribute('aria-label','Delete my report');d.onclick=()=>deleteReading(r);pa.append(e,d);}
   else{const f=el('button','link flaglink','Report this');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pa.append(f);}
   pop.append(pa);
   pop.hidden=false;placePop();}
@@ -784,16 +800,68 @@ $('#locBtn').addEventListener('click',async()=>{
 });
 
 /* ---------- reporting ice ---------- */
-let rpLake=null,photoBlob=null;
+let rpLake=null,photoBlob=null,editing=null,photoKept=false;
 function openReport(l){
   needUser('Sign in to report ice',()=>{
+    endEdit();
     rpLake=l||(selected?lakes.get(selected):null)||null;
     $('#rpLake').textContent=rpLake?`On ${label(rpLake)}${rpLake.county?' · '+rpLake.county+' County':''}. Use your GPS spot or pick the spot on the map.`
       :'We’ll find the lake from your GPS spot or where you tap on the map.';
     $('#fc').hidden=true;$('#rp').hidden=false;if(!wide())collapse(true,false);
   });
 }
-function closeReport(){$('#rp').hidden=true;setAdding(false);}
+function closeReport(){$('#rp').hidden=true;setAdding(false);endEdit();}
+
+/* Editing your own report: the same sheet, filled in. The spot and time stay put (they're what others confirmed);
+   to move a report, delete it and post it again. The database keeps the rules: only the poster can change it,
+   flags and votes can't be touched, a new thickness drops earlier "I saw this too" votes and is checked again
+   against the lake, and the report shows "edited". */
+function openEdit(r){
+  if(!user||r.user!==user.id)return;
+  setAdding(false);editing=r;
+  const l=lakeInfo(r.lake);
+  $('#rpTitle').textContent='Edit your report';
+  $('#rpLake').textContent=`On ${label(l)}, reported ${ago(r.ageH)}. The spot stays the same. To move it, delete it and report again.`;
+  $('#addVal').value=r.inches;$('#addSnow').value=r.snow==null?'':r.snow;$('#addIce').value=r.ice||'';$('#addNote').value=r.note||'';
+  photoBlob=null;photoKept=!!r.photo;
+  if(r.photo){$('#photoPrev').src=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;$('#photoPrev').hidden=false;$('#photoDel').hidden=false;$('#photoLbl').textContent='Change photo';}
+  else{$('#photoPrev').hidden=true;$('#photoDel').hidden=true;$('#photoLbl').textContent='Add a photo';}
+  $('#gpsBtn').parentElement.hidden=true;$('#editBtns').hidden=false;
+  hidePop();$('#fc').hidden=true;$('#rp').hidden=false;if(!wide())collapse(true,false);
+  $('#addVal').focus();
+}
+function endEdit(){
+  if(!editing)return;
+  editing=null;photoKept=false;
+  $('#rpTitle').textContent='Report ice';
+  $('#addNote').value='';$('#addSnow').value='';$('#addIce').value='';$('#photoDel').click();
+  $('#gpsBtn').parentElement.hidden=false;$('#editBtns').hidden=true;
+}
+async function saveEdit(){
+  const r=editing;if(!r)return;
+  const f=readForm();if(!f)return;
+  const b=$('#editSave');b.disabled=true;toast('Saving…',20000);
+  try{
+    let photo_path=photoKept?r.photo:null;
+    if(photoBlob){
+      photo_path=`${user.id}/${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}.jpg`;
+      const {error}=await supabase.storage.from('photos').upload(photo_path,photoBlob,{contentType:'image/jpeg',cacheControl:'31536000'});
+      if(error){toast('The photo did not upload: '+error.message,4500);return;}
+    }
+    const {data,error}=await supabase.from('readings').update({...f,photo_path}).eq('id',r.id).select('id');
+    if(error||!data?.length){
+      if(photoBlob)supabase.storage.from('photos').remove([photo_path]);
+      toast(error?'Could not save your changes: '+error.message:'Could not save your changes. Sign in again and try once more.',4500);return;}
+    if(r.photo&&r.photo!==photo_path)supabase.storage.from('photos').remove([r.photo]);
+    closeReport();await refresh();
+    const nr=reports.find(x=>x.id===r.id);if(nr)showPop(nr);
+    const why=nr&&nr.inches!==r.inches&&nr.flag==='outlier'?' It’s quite different from other recent reports here, so it shows as unconfirmed until someone confirms it.'
+      :nr&&nr.inches!==r.inches&&r.c?' Earlier confirmations were for the old thickness, so they were cleared.':'';
+    toast('Your report was updated.'+why,why?7000:3500);
+  }finally{b.disabled=false;}
+}
+$('#editSave').addEventListener('click',saveEdit);
+$('#editCancel').addEventListener('click',closeReport);
 $('#reportBtn').addEventListener('click',()=>openReport(null));
 $('#rpClose').addEventListener('click',closeReport);
 /* Photos are shrunk on the phone (longest side 1280 px, JPEG) to about 150 KB before upload. */
@@ -816,7 +884,7 @@ $('#addPhoto').addEventListener('change',async e=>{
   catch(err){photoBlob=null;toast(err.message);$('#photoLbl').textContent='Add a photo';}
   e.target.value='';
 });
-$('#photoDel').addEventListener('click',()=>{photoBlob=null;$('#photoPrev').hidden=true;$('#photoDel').hidden=true;$('#photoLbl').textContent='Add a photo';});
+$('#photoDel').addEventListener('click',()=>{photoBlob=null;photoKept=false;$('#photoPrev').hidden=true;$('#photoDel').hidden=true;$('#photoLbl').textContent='Add a photo';});
 function readForm(){
   const inches=parseFloat($('#addVal').value);
   if(!(inches>=0&&inches<=60)){toast('Enter the ice thickness in inches, 0 to 60.');return null;}
@@ -881,7 +949,8 @@ map.on('click',async e=>{
   }
   if(pinAlpha(map.getZoom())>0.3){let best=null,bd=18*18;
     for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<=bd){bd=d;best=r;}}
-    if(best){markup.closePop();showPop(best);selectLake(best.lake,false);return;}}
+    // A pin shows only its own report. The lake panel opens from a tap on the lake itself, and stays as it is here.
+    if(best){markup.closePop();showPop(best);return;}}
   hidePop();
   if(markup.click(e))return;
   if(f)selectLake(f.properties.id,false,f.properties);else clearSel();
