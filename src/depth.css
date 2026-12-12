@@ -1,0 +1,6 @@
+/* Depth charts: the line in the lake panel. Text uses --ink-2, which meets 4.5:1 on the panel in both themes. */
+.depthline{font-size:12px;line-height:1.4;color:var(--ink-2);margin:8px 0 0}
+.depthline .link{font-size:12px;padding:6px 2px;min-height:24px}
+/* The depth button adds one more map button, so the floating "Mark up" button moves down to clear it. */
+body #edFab{top:calc(max(16px,env(safe-area-inset-top,0px)) + 250px)}
+@media (max-width:760px){body #edFab{top:calc(max(16px,env(safe-area-inset-top,0px)) + 172px)}}

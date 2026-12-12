@@ -6,6 +6,7 @@ import * as markup from './markup.js';
 import * as editor from './editor.js';
 import {checkVideo} from './video.js';
 import * as resort from './resort.js';
+import * as depth from './depth.js';
 import { openShare, initShare, shareLink } from './share.js';
 import './style.css';
 import './a11y.css';
@@ -225,11 +226,18 @@ const dotFC=()=>fc(reported().filter(l=>l.center).map(l=>({type:'Feature',proper
 /* ---------- map ---------- */
 const wide=()=>innerWidth>760;
 const MN=[[-97.3,43.45],[-89.45,49.4]];
-const map=new maplibregl.Map({container:'map',attributionControl:false,dragRotate:false,pitchWithRotate:false,
+const map=new maplibregl.Map({container:'map',attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
   bounds:MN,fitBoundsOptions:{padding:{top:wide()?60:120,bottom:wide()?60:innerHeight*0.53,left:wide()?380:20,right:wide()?260:20}},
   maxBounds:[[-104,41],[-83,52]],minZoom:4.5,maxZoom:15.5,
   style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':css('--land')}}]}});
 map.touchZoomRotate.disableRotation();
+map.keyboard.disableRotation();
+/* 2D/3D: tilt only from the button, so a two-finger swipe can't tip the map by accident. */
+const TILT=55;
+function setTilt(on){map.easeTo({pitch:on?TILT:0,duration:600});const b=$('#dimBtn');
+  b.classList.toggle('on',on);b.setAttribute('aria-label',on?'Show the map flat (2D)':'Show the map in 3D');
+  b.title=on?'2D view':'3D view';b.querySelector('.dim').textContent=on?'2D':'3D';}
+$('#dimBtn').addEventListener('click',()=>setTilt(map.getPitch()<1));
 const HAS=['!=',['feature-state','avg'],null];
 const iceExpr=input=>['interpolate',['linear'],input,...STOPS.flatMap(([v,n])=>[v,css(n)])];
 /* Smaller lakes join the tiles at each whole zoom step. Fade them in over 0.6 of a zoom level
@@ -272,6 +280,7 @@ map.on('load',()=>{
   editor.init(map,supabase,{needUser,toast,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false)});
   setSatellite(store.get('sat')==='on',false);
+  depth.init(map,{base:BASE,before:'sel',toast,getSatellite:()=>satellite,onCharted:()=>{if(selected)renderList();}});
   syncStates();resize();draw();
   $('#loading').hidden=true;
   mapReady();
@@ -283,6 +292,7 @@ function setSatellite(on,save=true){
   for(const id of ['sat-base','sat'])map.setLayoutProperty(id,'visibility',on?'visible':'none');
   map.setPaintProperty('water','fill-opacity',fillOpacity());
   map.setPaintProperty('water-edge','line-color',on?'rgba(255,255,255,.75)':css('--water-edge'));
+  depth.restyle();
 }
 function syncStates(){
   if(!map.getSource('lakes'))return;
@@ -308,7 +318,8 @@ let DPR=1,W=0,H=0;
 function resize(){DPR=Math.min(2,devicePixelRatio||1);W=map.getContainer().clientWidth;H=map.getContainer().clientHeight;
   cv.width=W*DPR;cv.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';}
 map.on('resize',()=>{resize();draw();});
-let radiusM=1800;
+/* How far each report spreads its color: about 2.5 km zoomed out, narrowing as you zoom in to 80 m at the closest zoom. */
+const radiusAt=z=>Math.max(80,Math.min(2500,2500*Math.pow(2,-(z-9)*5/6)));
 const ramp=(z,a,b)=>Math.max(0,Math.min(1,(z-a)/(b-a)));
 const blendAlpha=z=>ramp(z,7.2,8.4)*(1-0.55*ramp(z,10.4,12.2));
 const pinAlpha=z=>ramp(z,9.6,10.6);
@@ -327,12 +338,13 @@ function draw(){
   const visible=reported().filter(l=>l.geom&&!(l.bbox[2]<vb.getWest()||l.bbox[0]>vb.getEast()||l.bbox[3]<vb.getSouth()||l.bbox[1]>vb.getNorth()));
   if(ba>0.01){
     for(const l of visible){
-      const tl=map.project([l.bbox[0],l.bbox[3]]),br=map.project([l.bbox[2],l.bbox[1]]);
-      const x0=Math.max(0,Math.floor(tl.x)),y0=Math.max(0,Math.floor(tl.y)),x1=Math.min(W,Math.ceil(br.x)),y1=Math.min(H,Math.ceil(br.y));
+      // All four corners, so the box still covers the lake when the map is tilted in 3D.
+      const cs=[[0,3],[2,3],[0,1],[2,1]].map(([i,j])=>map.project([l.bbox[i],l.bbox[j]])),xs=cs.map(p=>p.x),ys=cs.map(p=>p.y);
+      const x0=Math.max(0,Math.floor(Math.min(...xs))),y0=Math.max(0,Math.floor(Math.min(...ys))),x1=Math.min(W,Math.ceil(Math.max(...xs))),y1=Math.min(H,Math.ceil(Math.max(...ys)));
       if(x1-x0<2||y1-y0<2)continue;
       const cell=Math.max(3,Math.min(8,Math.round(Math.sqrt((x1-x0)*(y1-y0)/9000))));
       const gw=Math.ceil((x1-x0)/cell),gh=Math.ceil((y1-y0)/cell);
-      const R=radiusM/mpp(l.center[1],z);
+      const R=radiusAt(z)/mpp(l.center[1],z);
       const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,fresh(r)*trust(r),recency(r.ageH)*trust(r)];})
         .filter(p=>p[0]>x0-3*R&&p[0]<x1+3*R&&p[1]>y0-3*R&&p[1]<y1+3*R);
       off.width=gw;off.height=gh;
@@ -437,7 +449,12 @@ function lakeRow(l,detail){
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.`));
     const w=el('p','safewarn');w.append('No ice is guaranteed safe. Reports can be wrong or old. ');
     const a=el('a',null,'DNR ice safety');a.href='https://www.dnr.state.mn.us/safety/ice/index.html';a.target='_blank';a.rel='noopener';
-    a.addEventListener('click',ev=>ev.stopPropagation());w.append(a);d.append(w);
+    a.addEventListener('click',ev=>ev.stopPropagation());w.append(a);
+    const ch=depth.chartFor(l.id);
+    if(ch){const p=el('p','depthline',ch===true?'Depth chart from a DNR lake survey. It shows water depth, not ice. ':`Depth chart from a ${ch} DNR lake survey. It shows water depth, not ice. `);
+      const t=el('button','link',depth.isOn()?'Hide depth charts':'Show depth chart');t.type='button';
+      t.addEventListener('click',ev=>{ev.stopPropagation();depth.set(!depth.isOn());renderList();});p.append(t);d.append(p);}
+    d.append(w);
     li.append(d);
   }
   li.addEventListener('click',()=>selectLake(l.id,true));
@@ -1152,7 +1169,6 @@ map.on('mousemove',e=>{
   tip.style.left=e.point.x+'px';tip.style.top=e.point.y+'px';tip.hidden=false;
 });
 map.getCanvas().addEventListener('mouseleave',()=>tip.hidden=true);
-$('#radius').addEventListener('input',e=>{radiusM=+e.target.value;$('#radiusOut').textContent=(radiusM/1000).toFixed(1)+' km';draw();});
 $('#zin').onclick=()=>map.zoomIn();$('#zout').onclick=()=>map.zoomOut();
 $('#satBtn').onclick=()=>setSatellite(!satellite);
 window.icebuddyMap=map;
