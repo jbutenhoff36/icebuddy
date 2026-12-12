@@ -5,6 +5,7 @@ import { supabase } from './supabase.js';
 import * as markup from './markup.js';
 import * as editor from './editor.js';
 import * as resort from './resort.js';
+import * as depth from './depth.js';
 import { openShare, initShare, shareLink } from './share.js';
 import './style.css';
 import './a11y.css';
@@ -264,6 +265,7 @@ map.on('load',()=>{
   editor.init(map,supabase,{needUser,toast,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false)});
   setSatellite(store.get('sat')==='on',false);
+  depth.init(map,{base:BASE,before:'sel',toast,getSatellite:()=>satellite,onCharted:()=>{if(selected)renderList();}});
   syncStates();resize();draw();
   $('#loading').hidden=true;
   mapReady();
@@ -275,6 +277,7 @@ function setSatellite(on,save=true){
   for(const id of ['sat-base','sat'])map.setLayoutProperty(id,'visibility',on?'visible':'none');
   map.setPaintProperty('water','fill-opacity',fillOpacity());
   map.setPaintProperty('water-edge','line-color',on?'rgba(255,255,255,.75)':css('--water-edge'));
+  depth.restyle();
 }
 function syncStates(){
   if(!map.getSource('lakes'))return;
@@ -429,7 +432,12 @@ function lakeRow(l,detail){
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.`));
     const w=el('p','safewarn');w.append('No ice is guaranteed safe. Reports can be wrong or old. ');
     const a=el('a',null,'DNR ice safety');a.href='https://www.dnr.state.mn.us/safety/ice/index.html';a.target='_blank';a.rel='noopener';
-    a.addEventListener('click',ev=>ev.stopPropagation());w.append(a);d.append(w);
+    a.addEventListener('click',ev=>ev.stopPropagation());w.append(a);
+    const ch=depth.chartFor(l.id);
+    if(ch){const p=el('p','depthline',ch===true?'Depth chart from a DNR lake survey. It shows water depth, not ice. ':`Depth chart from a ${ch} DNR lake survey. It shows water depth, not ice. `);
+      const t=el('button','link',depth.isOn()?'Hide depth charts':'Show depth chart');t.type='button';
+      t.addEventListener('click',ev=>{ev.stopPropagation();depth.set(!depth.isOn());renderList();});p.append(t);d.append(p);}
+    d.append(w);
     li.append(d);
   }
   li.addEventListener('click',()=>selectLake(l.id,true));
