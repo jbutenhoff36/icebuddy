@@ -672,12 +672,14 @@ export function close() {
 }
 export const active = () => !!st;
 
-/* Floating button: shows whenever a lake is selected. */
+/* Pencil in the map buttons: always there (hidden while the markup tools are open). With no lake
+   selected, the tools pick the lake in the middle of the screen. */
 let fab;
 function syncButton() {
   if (!fab) return;
-  fab.hidden = !lake || !!st;
-  if (lake) fab.querySelector('span').textContent = 'Mark up ' + (lake.name ? lake.name : 'this lake');
+  fab.hidden = !!st;
+  const t = lake ? 'Mark up ' + (lake.name || 'this lake') : 'Mark up a lake';
+  fab.setAttribute('aria-label', t); fab.title = t;
 }
 export function setLake(l) { lake = l || null; syncButton(); }
 export function openForLake(l) { if (l) lake = l; open(); }

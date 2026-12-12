@@ -301,12 +301,9 @@ body.adding #rp.peek{display:none}
 
 /* markup editor (step 2) */
 .mkbtn svg{flex:none}
-#edFab{position:absolute;z-index:4;right:max(16px,env(safe-area-inset-right,0px));top:calc(max(16px,env(safe-area-inset-top,0px)) + 210px);
-  height:40px;padding:0 14px 0 12px;border:0;border-radius:999px;display:flex;align-items:center;gap:7px;cursor:pointer;
-  background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:14px;box-shadow:var(--shadow);max-width:min(260px,calc(100vw - 32px))}
-#edFab[hidden]{display:none}
-#edFab svg{width:17px;height:17px;flex:none}
-#edFab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#zoom #edFab[hidden]{display:none}
+#zoom #dimBtn.on{background:var(--accent);color:var(--accent-ink)}
+#zoom .dim{font:700 13px/1 var(--display,inherit);letter-spacing:.02em}
 /* The markup toolbar sits across the top of the map so it's easy to find and reach. */
 #ed{position:absolute;z-index:6;left:50%;transform:translateX(-50%);top:max(16px,env(safe-area-inset-top,0px));
   width:min(680px,calc(100% - 150px));padding:10px 14px 12px;display:flex;flex-direction:column;gap:9px;max-height:75%;overflow:auto}
@@ -350,7 +347,6 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
 .mkclose input{flex:1 1 100%;min-width:0;height:30px;border-radius:8px;border:1px solid var(--rule);background:var(--panel);padding:0 8px;color:var(--ink);font-size:12px}
 .btn.danger{color:#b91c1c}
 @media (max-width:760px){
-  #edFab{top:calc(max(16px,env(safe-area-inset-top,0px)) + 132px)}
   #ed{left:0;right:0;transform:none;width:auto;top:0;border-radius:0 0 18px 18px;padding-top:calc(10px + env(safe-area-inset-top,0px));max-height:70%}
   body.editing #zoom{top:calc(var(--edh,0px) + 12px)}
   .ed-hint{font-size:12.5px}
