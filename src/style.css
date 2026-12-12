@@ -417,3 +417,7 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
 #pop .popacts{display:flex;gap:14px;align-items:center;margin-top:6px;white-space:nowrap}
 /* Folded or minimized on a wide screen: icon-only Share and Search so the arrow stays inside the panel */
 @media (min-width:761px){#panel.collapsed .searchbtn .lbl,#panel.collapsed #shareApp .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}#panel.collapsed .searchbtn{padding-inline:9px}}
+/* Video link on a report: a box in the report sheet, a "Watch video" button in the pin popup. */
+.fl .hint{margin:0;font-size:12px}
+.fl .err{font-size:12px;font-weight:500}
+#pop .pvideo{display:inline-flex;align-items:center;gap:6px;margin-top:8px;text-decoration:none}
