@@ -1,0 +1,84 @@
+# Nightly database backup and weekly keep-alive.
+#
+# Backup: dumps the whole Supabase database each night, encrypts it, and keeps it
+# as a workflow artifact for 30 days. The repo is public, so the file is encrypted
+# with a passphrase that only lives in the repo secrets.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_DB_URL     Supabase > Connect > "Session pooler" connection string,
+#                       with your database password in place of [YOUR-PASSWORD].
+#   BACKUP_PASSPHRASE   Any long passphrase. Keep a copy somewhere safe: without it
+#                       the backups can't be opened.
+# Until both exist the backup step is skipped and only the keep-alive runs.
+#
+# Restore: download the artifact, then
+#   gpg -d icebuddy-YYYY-MM-DD.dump.gpg > icebuddy.dump
+#   pg_restore --no-owner -d "<connection string>" icebuddy.dump
+#
+# Keep-alive: a free Supabase project pauses after 7 days with no activity. A
+# small public read once a day (with the backup) keeps it awake all summer.
+name: Database backup
+on:
+  schedule:
+    - cron: '17 8 * * *'   # every night, about 2 AM Minnesota time
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Keep the Supabase project awake
+        run: |
+          # The URL and publishable key are public; they are in index.html and .env.
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            'https://rjtuvyxiaflqsmrjhscs.supabase.co/rest/v1/readings_recent?select=id&limit=1' \
+            -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY")
+          echo "Supabase answered $code"
+          test "$code" = 200
+        env:
+          SB_KEY: sb_publishable_p8T3pD8wiQyqsFKV-lX6OA_ZOm2IHd6
+
+      - name: Check backup secrets
+        id: have
+        run: |
+          if [ -n "$DB_URL" ] && [ -n "$PASS" ]; then echo "ok=true" >> "$GITHUB_OUTPUT";
+          else echo "::warning::Backup skipped: add the SUPABASE_DB_URL and BACKUP_PASSPHRASE secrets."; fi
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+
+      - name: Dump and encrypt
+        if: steps.have.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          day=$(date -u +%F)
+          echo "DAY=$day" >> "$GITHUB_ENV"
+          # pg_dump must be at least as new as the server (Postgres 17).
+          # Try app data plus sign-in accounts; if the auth schema can't be read,
+          # fall back to the app's own schemas so a backup still lands.
+          dump() { docker run --rm -e DB_URL -v "$PWD:/out" postgres:17 \
+            pg_dump --format=custom --no-owner --no-privileges "$@" \
+              --dbname="$DB_URL" --file=/out/db.dump; }
+          dump --schema=public --schema=private --schema=auth \
+            || { echo "::warning::auth schema not dumped, retrying public+private"; dump --schema=public --schema=private; }
+          ls -lh db.dump
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 -o "icebuddy-$day.dump.gpg" db.dump 3<<<"$PASS"
+          shred -u db.dump
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+
+      - name: Keep the backup for 30 days
+        if: steps.have.outputs.ok == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: icebuddy-db-${{ env.DAY }}
+          path: icebuddy-*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error
