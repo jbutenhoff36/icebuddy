@@ -402,10 +402,15 @@ function drawSpots(z){
   ctx.globalAlpha=1;
 }
 function updateMode(z){
-  const m=z<7.8?0:z<10.1?1:2;
-  $('#modeName').textContent=['Lake averages','Blended readings','Individual readings'][m];
-  document.querySelectorAll('#mode .steps i').forEach((e,i)=>e.classList.toggle('on',i<=m));
-  $('#zl').textContent='zoom '+z.toFixed(1);
+  // A map scale: the longest round distance (feet up close, miles farther out) that fits in about 110 px.
+  const lat=map.getCenter().lat,maxFt=mpp(lat,z)*110*3.28084;
+  const nice=v=>{const p=Math.pow(10,Math.floor(Math.log10(v)));return [5,2,1].map(k=>k*p).find(x=>x<=v)||p;};
+  let ft,txt;
+  if(maxFt<2640){ft=nice(maxFt);txt=ft.toLocaleString()+' ft';}
+  else{const mi=nice(maxFt/5280);ft=mi*5280;txt=mi+(mi===1?' mile':' miles');}
+  const px=Math.round(ft/maxFt*110);
+  if(updateMode.px!==px)$('#sbarLine').style.width=px+'px';updateMode.px=px;
+  if(updateMode.txt!==txt){$('#sbarTxt').textContent=txt;updateMode.txt=txt;}
 }
 
 /* ---------- list and search ---------- */
