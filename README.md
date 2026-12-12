@@ -56,6 +56,11 @@ npm run build    # static site in dist/
 
 `.env` holds the Supabase URL and publishable key. Both are meant to be public, and row-level security decides what they can do.
 
+## Android and iPhone apps
+
+The same code also ships as store apps through Capacitor (`android/`, `ios/`). Most changes reach the apps
+without a store release. See [docs/mobile-apps.md](docs/mobile-apps.md).
+
 ## Hosting
 
 Render static site, set up from `render.yaml`. It builds with `npm ci && npm run build` and publishes `dist/`,

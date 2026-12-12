@@ -18,6 +18,13 @@ services:
       - path: /sw.js
         name: Cache-Control
         value: no-cache
+      # The Android and iPhone apps check these for live updates (docs/mobile-apps.md).
+      - path: /app-update.json
+        name: Cache-Control
+        value: no-cache
+      - path: /app-version.json
+        name: Cache-Control
+        value: no-cache
       - path: /*
         name: X-Content-Type-Options
         value: nosniff

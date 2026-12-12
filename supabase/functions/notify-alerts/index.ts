@@ -3,6 +3,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import webpush from "npm:web-push@3.6.7";
+import { isNative, sendNative } from "../_shared/native-push.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const APP_URL = "https://icebuddy.onrender.com/";
@@ -101,8 +102,16 @@ Deno.serve(async (req) => {
       body = `${name} now averages ${fmt(after!)} in of ice (your alert: ${a.op === "gte" ? "greater than" : "less than"} ${fmt(t)} in).`;
     }
     const { data: subs } = await db.from("push_subscriptions").select("endpoint,p256dh,auth").eq("user_id", a.user_id);
-    const payload = JSON.stringify({ title: "IceBuddy", body, url: `${APP_URL}?lake=${encodeURIComponent(r.lake_id)}`, tag: `lake-${r.lake_id}` });
+    const note = { title: "IceBuddy", body, url: `${APP_URL}?lake=${encodeURIComponent(r.lake_id)}`, tag: `lake-${r.lake_id}` };
+    const payload = JSON.stringify(note);
     for (const s of subs ?? []) {
+      // phones with the Android or iPhone app
+      if (isNative(s.endpoint)) {
+        const res = await sendNative(s.endpoint, note);
+        if (res === "sent") sent++;
+        else if (res === "gone") await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+        continue;
+      }
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 6 * 3600 });
         sent++;

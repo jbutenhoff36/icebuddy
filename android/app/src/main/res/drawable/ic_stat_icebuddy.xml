@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- IceBuddy snowflake, white on transparent, for the Android notification bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group android:translateX="256" android:translateY="256">
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="38"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M0,-200V200M-173,-100 173,100M173,-100 -173,100M-54,-165 0,-122 54,-165M-54,165 0,122 54,165M-174,-36 -122,-18 -113,-72M174,36 122,18 113,72M174,-36 122,-18 113,-72M-174,36 -122,18 -113,72" />
+    </group>
+</vector>
