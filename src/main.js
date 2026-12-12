@@ -4,6 +4,7 @@ import { Protocol } from 'pmtiles';
 import { supabase } from './supabase.js';
 import * as markup from './markup.js';
 import * as editor from './editor.js';
+import {checkVideo} from './video.js';
 import * as resort from './resort.js';
 import * as depth from './depth.js';
 import { openShare, initShare, shareLink } from './share.js';
@@ -137,16 +138,20 @@ async function loadReports(){
     // "Current" and "Last 7 days" run up to the present, so a report saved after the page loaded still shows.
     if(!live())q=q.lte('observed_at',new Date(range.to).toISOString());
     return q.order('observed_at',{ascending:false}).range(0,4999);};
-  let {data,error}=await ask(COLS+',edited_at');
-  // edited_at arrives with supabase/migrations/20261212_edit_own_reports.sql; until it's applied, load without it.
+  let {data,error}=await ask(COLS+',edited_at,video_url');videoCol=!error;
+  // edited_at and video_url arrive with supabase/migrations/20261212_edit_own_reports.sql and 20261212_video_links.sql.
+  // Until they're applied, load without them and hide the video box so posting still works.
+  if(error&&error.code==='42703')({data,error}=await ask(COLS+',edited_at'));
   if(error&&error.code==='42703')({data,error}=await ask(COLS));
+  $('#videoRow').hidden=!videoCol;
   if(error){console.warn('readings',error);toast('Could not load reports. Showing the map without them.');reports=[];return;}
   if(data.length===5000)toast('That date range has a lot of reports, so only the newest 5,000 are shown. Pick a shorter range to see the rest.',5000);
   histRef=data.length?Math.max(...data.map(r=>Date.parse(r.observed_at))):Math.min(Date.now(),range.to);
   const ref=refT();
   reports=data.map(r=>({id:r.id,lake:r.lake_id,user:r.user_id,lon:r.lon,lat:r.lat,inches:+r.inches,snow:r.snow_inches==null?null:+r.snow_inches,
-    ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,mod:!!r.hidden_at,edited:!!r.edited_at,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
+    ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,mod:!!r.hidden_at,edited:!!r.edited_at,video:r.video_url||null,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
 }
+let videoCol=false;
 const recency=h=>Math.exp(-h/96);
 /* ---------- how reports combine (see docs/ice-rules.md) ----------
    1. Growth: an older report fades behind a newer one at least about as thick (>= its inches - 1).
@@ -631,6 +636,11 @@ function showPop(r){popFor=r;pop.replaceChildren();
     pop.append(row);}
   if(r.photo){const url=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;
     const a=el('a','pphoto');a.href=url;a.target='_blank';a.rel='noopener';const im=new Image();im.src=url;im.alt='Photo of the ice with this report';im.loading='lazy';a.append(im);pop.append(a);}
+  if(r.video){const ok=checkVideo(r.video);if(ok.url){const site=ok.site;
+    const a=el('a','btn sm pvideo');a.href=ok.url;a.target='_blank';a.rel='noopener noreferrer nofollow ugc';
+    a.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+    a.append(document.createTextNode('Watch video'));a.setAttribute('aria-label',`Watch the video with this report on ${site} (opens in a new tab)`);
+    pop.append(a);}}
   pop.append(el('p','warn','Posted by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   const pa=el('div','popacts');
   const sh=el('button','link','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
@@ -839,7 +849,7 @@ function openEdit(r){
   const l=lakeInfo(r.lake);
   $('#rpTitle').textContent='Edit your report';
   $('#rpLake').textContent=`On ${label(l)}, reported ${ago(r.ageH)}. The spot stays the same. To move it, delete it and report again.`;
-  $('#addVal').value=r.inches;$('#addSnow').value=r.snow==null?'':r.snow;$('#addIce').value=r.ice||'';$('#addNote').value=r.note||'';
+  $('#addVal').value=r.inches;$('#addSnow').value=r.snow==null?'':r.snow;$('#addIce').value=r.ice||'';$('#addNote').value=r.note||'';$('#addVideo').value=r.video||'';videoMsg('');
   photoBlob=null;photoKept=!!r.photo;
   if(r.photo){$('#photoPrev').src=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;$('#photoPrev').hidden=false;$('#photoDel').hidden=false;$('#photoLbl').textContent='Change photo';}
   else{$('#photoPrev').hidden=true;$('#photoDel').hidden=true;$('#photoLbl').textContent='Add a photo';}
@@ -851,7 +861,7 @@ function endEdit(){
   if(!editing)return;
   editing=null;photoKept=false;
   $('#rpTitle').textContent='Report ice';
-  $('#addNote').value='';$('#addSnow').value='';$('#addIce').value='';$('#photoDel').click();
+  $('#addNote').value='';$('#addSnow').value='';$('#addIce').value='';$('#addVideo').value='';videoMsg('');$('#photoDel').click();
   $('#gpsBtn').parentElement.hidden=false;$('#editBtns').hidden=true;
 }
 async function saveEdit(){
@@ -906,8 +916,15 @@ function readForm(){
   const inches=parseFloat($('#addVal').value);
   if(!(inches>=0&&inches<=60)){toast('Enter the ice thickness in inches, 0 to 60.');return null;}
   const snow=parseFloat($('#addSnow').value),note=$('#addNote').value.trim().slice(0,140);
-  return {inches:Math.round(inches*2)/2,snow_inches:isNaN(snow)?null:Math.max(0,Math.min(48,snow)),ice:$('#addIce').value||null,note:note||null};
+  const f={inches:Math.round(inches*2)/2,snow_inches:isNaN(snow)?null:Math.max(0,Math.min(48,snow)),ice:$('#addIce').value||null,note:note||null};
+  if(videoCol){const v=checkVideo($('#addVideo').value);
+    if(v.error){videoMsg(v.error);$('#addVideo').focus();return null;}
+    f.video_url=v.url||null;}
+  return f;
 }
+function videoMsg(t){const e=$('#videoErr');e.textContent=t;e.hidden=!t;$('#addVideo').setAttribute('aria-invalid',String(!!t));}
+$('#addVideo').addEventListener('input',()=>{if(!$('#videoErr').hidden)videoMsg('');});
+$('#addVideo').addEventListener('change',()=>{const v=checkVideo($('#addVideo').value);videoMsg(v.error||'');if(v.url)$('#addVideo').value=v.url;});
 async function submitReading(l,lon,lat){
   const f=readForm();if(!f)return false;
   toast('Saving…',20000);
@@ -921,7 +938,7 @@ async function submitReading(l,lon,lat){
   if(error){
     if(photo_path)supabase.storage.from('photos').remove([photo_path]);
     toast(error.code==='23514'?`That spot is not on ${label(l)}. Reports can only go on the lake.`:'Could not save the report: '+error.message,4500);return false;}
-  $('#addNote').value='';$('#photoDel').click();
+  $('#addNote').value='';$('#addVideo').value='';videoMsg('');$('#photoDel').click();
   if(isHist())setRange('now');
   await refresh();selected=l.id;map.setFilter('sel',['==',['get','id'],l.id]);renderList();
   closeReport();
@@ -984,7 +1001,7 @@ $('#safetyOk').addEventListener('click',()=>{try{localStorage.setItem(SAFETY_KEY
 $('#safetyDlg').addEventListener('cancel',e=>e.preventDefault());
 
 const REASONS={
-  reading:[['wrong','Wrong or made up'],['dangerous','Could put someone in danger'],['photo','Bad photo'],['offensive','Offensive note'],['spam','Spam or an ad'],['other','Something else']],
+  reading:[['wrong','Wrong or made up'],['dangerous','Could put someone in danger'],['photo','Bad photo or video'],['offensive','Offensive note'],['spam','Spam or an ad'],['other','Something else']],
   markup:[['wrong','Wrong or out of date'],['dangerous','Could put someone in danger'],['offensive','Offensive'],['spam','Spam or an ad'],['private','Private property or personal info'],['other','Something else']],
   name:[['offensive','Offensive name'],['private','Personal info'],['spam','Spam or an ad']]};
 let flagFor=null;

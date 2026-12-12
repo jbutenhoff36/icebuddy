@@ -55,3 +55,7 @@
 
 /* A tapped markup popup sits above the floating legend and map buttons, like the report popup does. */
 .mkpop.maplibregl-marker{z-index:6}
+
+/* Video link box: the error reads in red on light and dark panels. */
+.fl .err{color:var(--bad)}
+.fl input[aria-invalid="true"]{border-color:var(--bad)}
