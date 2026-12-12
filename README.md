@@ -38,6 +38,17 @@ d26eb1d402e84c4db9a302d29f4fc1c9). Copy `lakes.pmtiles` and `lake_index.json` in
 
 Lake outlines: Minnesota DNR, DNR Hydrography Dataset.
 
+## Rebuilding the depth charts
+
+```
+python pipeline/build_contours.py water_lake_bathymetry.zip --lakes public/data/mn/lake_index.json --out pipeline/dist/mn
+```
+
+The source is the DNR "Lake Bathymetric Outlines, Contours, and DEM" download on https://gis.data.mn.gov/ (item
+c4bbf4b8e45a48afba2d73f24089c187, about 1.2 GB because it includes a depth raster that the build skips). Copy
+`contours.pmtiles` and `depth_lakes.json` into `public/data/mn/`. Depth contours: Minnesota DNR, under the DNR General
+Data and Software License (credit required, reference only, not for navigation).
+
 ## The app
 
 A plain JavaScript web app built with Vite. It uses MapLibre GL for the map, PMTiles for lakes and Supabase for sign-in and readings, and it can be installed to a phone's home screen as a PWA.
