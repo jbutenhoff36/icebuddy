@@ -96,7 +96,7 @@ let reports=[];
 const DAY=864e5;
 let range={mode:'now',from:0,to:0};   // from/to in ms; to is the end of the last day picked
 const isHist=()=>range.mode!=='now';
-const live=()=>range.mode==='now'||range.mode==='week';
+const live=()=>['now','day','week','all'].includes(range.mode);
 // In a past range, ages count back from the newest report in it, so the map shades it like it looked that day.
 let histRef=0;
 const refT=()=>isHist()?histRef:Date.now();
@@ -107,7 +107,9 @@ function winterOf(t){const d=new Date(t);const y=d.getMonth()>=6?d.getFullYear()
 function setRange(mode){
   const now=Date.now();range.mode=mode;
   if(mode==='now'){range.from=now-30*DAY;range.to=now;}
+  else if(mode==='day'){range.from=now-DAY;range.to=now;}
   else if(mode==='week'){range.from=dayStart(now-6*DAY);range.to=now;}
+  else if(mode==='all'){range.from=new Date(2000,0,1).getTime();range.to=now;}
   else if(mode==='winter'){[range.from,range.to]=winterOf(now);}
   else if(mode==='lastwinter'){const y=new Date(winterOf(now)[0]).getFullYear();[range.from,range.to]=winterOf(new Date(y-1,11,1).getTime());}
   else if(mode==='custom'){
@@ -120,6 +122,8 @@ function setRange(mode){
   const tag=$('#histTag');tag.hidden=!isHist();tag.textContent=isHist()?rangeTxt():'';
 }
 function rangeTxt(){
+  if(range.mode==='all')return 'All dates';
+  if(range.mode==='day')return 'Last 24 hours';
   const o={month:'short',day:'numeric'},a=new Date(range.from),b=new Date(Math.min(range.to,Date.now()));
   if(a.getFullYear()!==b.getFullYear()||a.getFullYear()!==new Date().getFullYear())o.year='numeric';
   return a.toLocaleDateString(undefined,o)+' – '+b.toLocaleDateString(undefined,o);
@@ -139,22 +143,65 @@ async function loadReports(){
     ice:r.ice,note:r.note,photo:r.photo_path,by:r.display_name,flag:r.flag,c:r.confirms||0,d:r.disputes||0,mod:!!r.hidden_at,ageH:Math.max(0,(ref-Date.parse(r.observed_at))/3.6e6)}));
 }
 const recency=h=>Math.exp(-h/96);
+/* ---------- how reports combine (see docs/ice-rules.md) ----------
+   1. Growth: an older report fades behind a newer one at least about as thick (>= its inches - 1).
+      Thin ice grows fast (Stefan: growth ~ 1/thickness), so the time constant is 6.7 h per inch, 12–96 h:
+      2 in is about an inch behind after ~13 h, 12 in after ~80 h. Each extra newer, thicker report (12 h+ newer) halves it again.
+      Ice rarely thins until it breaks up, so a newer thinner report never replaces an older thick one.
+   2. Odd ones out: a report more than max(3 in, 30%) away from the lake average (allowing for growth since)
+      counts x0.25 until 2 more reports within max(2 in, 20%) of it, inside 48 h, agree, or someone confirms it.
+   3. Thin spots: reports under 4 in, or odd thin ones, keep a solid spot on the map (see drawSpots). */
+const keepH=inches=>Math.min(96,Math.max(12,6.7*inches));
+const freshAt=(r,newestH,n=1)=>Math.exp(-Math.max(0,r.ageH-newestH)/keepH(r.inches))*Math.pow(0.5,Math.max(0,n-1));
+const NEAR_M=2000,SPOT_M=150,RED_IN=4;
+const ODD_GAP=v=>Math.max(3,0.3*v),AGREE=v=>Math.max(2,0.2*v);
+const GROW_FAST=19.2;   // in^2 per day: fast growth (bare ice, ~30 freezing degree-days a day), for "could it have grown that much"
+const fresh=r=>r.near==null?1:freshAt(r,r.near,r.nNear);
+const distM=(a,b)=>{const k=Math.cos(a.lat*Math.PI/180),dx=(b.lon-a.lon)*k*111320,dy=(b.lat-a.lat)*110540;return Math.sqrt(dx*dx+dy*dy);};
 /* Trust: how much a report counts toward the lake average, on top of recency.
    Same numbers as supabase/functions/notify-alerts. */
 const TRUST={hidden:0,confirmed:1.25,flagged:0.25,disputed:0.5,normal:1};
 function trustOf(r){
   if(r.mod||(r.d>=3&&r.d>r.c))return 'hidden';
   if(r.c>r.d)return 'confirmed';
-  if(r.flag)return 'flagged';
+  if(r.flag&&!(r.flag==='outlier'&&r.agreed))return 'flagged';
   if(r.d>r.c)return 'disputed';
   return 'normal';}
 const trust=r=>TRUST[trustOf(r)];
 const shown=r=>trust(r)>0||(user&&r.user===user.id);
 function stats(){
   for(const l of lakes.values()){l.n=0;l.avg=null;}
-  const by=new Map();for(const r of reports){if(!trust(r))continue;(by.get(r.lake)||by.set(r.lake,[]).get(r.lake)).push(r);}
-  for(const [id,rs] of by){const l=lakeInfo(id);let sw=0,s=0;for(const r of rs){const w=recency(r.ageH)*trust(r);sw+=w;s+=w*r.inches;}
-    l.n=rs.length;l.avg=s/sw;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));l.newest=Math.min(...rs.map(r=>r.ageH));}
+  const by=new Map();for(const r of reports){r.agreed=false;r.odd=null;r.near=null;if(!trust(r))continue;(by.get(r.lake)||by.set(r.lake,[]).get(r.lake)).push(r);}
+  for(const [id,rs] of by){const l=lakeInfo(id);l.newest=Math.min(...rs.map(r=>r.ageH));
+    // agreement: 2+ other reports within AGREE inches and 48 h (anywhere on the lake)
+    for(const r of rs){let n=0;for(const o of rs)if(o!==r&&Math.abs(o.ageH-r.ageH)<=48&&Math.abs(o.inches-r.inches)<=AGREE(r.inches))n++;r.agreed=n>=2;}
+    let sw=0,s=0;
+    for(const r of rs){let sup=r.ageH,n=0,nl=0;r.near=r.ageH;r.nNear=0;
+      for(const o of rs)if(o.ageH<r.ageH&&o.inches>=r.inches-1){if(r.ageH-o.ageH>=12)n++;if(o.ageH<sup)sup=o.ageH;
+        if(distM(r,o)<NEAR_M){r.nNear++;if(o.ageH<r.near)r.near=o.ageH;}}
+      r.lw=freshAt(r,sup,n)*trust(r);sw+=r.lw;s+=r.lw*r.inches;}
+    // Odd ones out: compare each report with the rest of the lake (leaving out it and the reports that agree
+    // with it), with that average grown (or not) to the report's time.
+    const a1=s/sw;sw=0;s=0;
+    for(const r of rs){let ow=0,os=0,ot=0;
+      for(const o of rs)if(o!==r&&!(Math.abs(o.ageH-r.ageH)<=48&&Math.abs(o.inches-r.inches)<=AGREE(r.inches))){ow+=o.lw;os+=o.lw*o.inches;ot+=o.lw*o.ageH;}
+      r.odd=null;
+      if(ow>0.05){const a=os/ow,dd=(ot/ow-r.ageH)/24,g=ODD_GAP(a);   // dd: days after the rest's typical report
+        const hi=dd>0?Math.sqrt(a*a+GROW_FAST*dd):a,lo=dd<0?Math.sqrt(Math.max(0,a*a+GROW_FAST*dd)):a;
+        r.odd=r.inches<lo-g?'thin':r.inches>hi+g?'thick':null;}
+      const w=r.lw*(r.odd&&!r.agreed&&trustOf(r)!=='confirmed'?0.25:1);sw+=w;s+=w*r.inches;}
+    l.n=rs.length;l.avg=sw?s/sw:a1;l.min=Math.min(...rs.map(r=>r.inches));l.max=Math.max(...rs.map(r=>r.inches));}
+  spots=reports.filter(r=>shown(r)&&trust(r)>0&&(r.inches<RED_IN||r.odd==='thin')).map(spotOf).filter(sp=>sp.a>0.04);
+}
+/* A thin spot stays solid for 24 h (72 h when 3+ reports within SPOT_M agree), fading after.
+   Newer, thicker reports within SPOT_M clear it: fully once there are as many of them as the spot had (up to 3). */
+let spots=[];
+function spotOf(r){
+  const near=reports.filter(o=>o!==r&&trust(o)>0&&o.lake===r.lake&&distM(r,o)<SPOT_M);
+  const n=1+near.filter(o=>Math.abs(o.ageH-r.ageH)<=72&&Math.abs(o.inches-r.inches)<=AGREE(r.inches)).length;
+  const over=near.filter(o=>o.ageH<r.ageH&&o.inches>=r.inches+AGREE(r.inches)).length,need=Math.min(3,n);
+  const a=Math.exp(-r.ageH/(n>=3?72:24))*(over>=need?0.12:1-0.6*over/need);
+  return {r,n,a};
 }
 stats();
 const reported=()=>[...lakes.values()].filter(l=>l.avg!=null);
@@ -277,17 +324,18 @@ function draw(){
       const cell=Math.max(3,Math.min(8,Math.round(Math.sqrt((x1-x0)*(y1-y0)/9000))));
       const gw=Math.ceil((x1-x0)/cell),gh=Math.ceil((y1-y0)/cell);
       const R=radiusM/mpp(l.center[1],z);
-      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,recency(r.ageH)*trust(r)];})
+      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,fresh(r)*trust(r),recency(r.ageH)*trust(r)];})
         .filter(p=>p[0]>x0-3*R&&p[0]<x1+3*R&&p[1]>y0-3*R&&p[1]<y1+3*R);
       off.width=gw;off.height=gh;
       const img=octx.createImageData(gw,gh),d=img.data;
       const inv=1/(R*R),W0=0.06,cut=9*R*R;
       for(let j=0;j<gh;j++){const py=y0+(j+.5)*cell;
         for(let i=0;i<gw;i++){const px=x0+(i+.5)*cell;
-          let sw=0,s=0;
-          for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const w=pts[k][3]*Math.exp(-dd*inv);sw+=w;s+=w*pts[k][2];}
+          // Colour from newest-first weights; how solid it looks from how recent the reports are.
+          let sw=0,s=0,sa=0;
+          for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),w=pts[k][3]*g;sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
           const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
-          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.62+0.38*Math.min(1,sw*1.4)));
+          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.62+0.38*Math.min(1,sa*1.4)));
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
@@ -296,19 +344,21 @@ function draw(){
       ctx.restore();
     }
   }
+  drawSpots(z);
   if(pa>0.01){
     const big=z>=12.2,r=big?11:7;
     ctx.lineWidth=2;ctx.strokeStyle=css('--panel-solid');
     ctx.font='600 10px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
     const ids=new Set(visible.map(l=>l.id));
-    for(const rp of reports){if(!ids.has(rp.lake)||!shown(rp))continue;
+    // Oldest first, so the newest pins sit on top. Pins that newer reports have replaced shrink and fade.
+    for(let i=reports.length-1;i>=0;i--){const rp=reports[i];if(!ids.has(rp.lake)||!shown(rp))continue;
       const s=map.project([rp.lon,rp.lat]);if(s.x<-20||s.y<-20||s.x>W+20||s.y>H+20)continue;
-      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden';
-      ctx.globalAlpha=pa*(0.45+0.55*recency(rp.ageH))*(weak?0.7:1);
-      ctx.beginPath();ctx.arc(s.x,s.y,r+1.5,0,Math.PI*2);ctx.fillStyle='rgba(10,20,28,.45)';ctx.fill();
-      ctx.beginPath();ctx.arc(s.x,s.y,r,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();
+      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden',f=fresh(rp),rr=r*(0.6+0.4*f);
+      ctx.globalAlpha=pa*(0.25+0.75*Math.min(f,0.3+0.7*recency(rp.ageH)))*(weak?0.7:1);
+      ctx.beginPath();ctx.arc(s.x,s.y,rr+1.5,0,Math.PI*2);ctx.fillStyle='rgba(10,20,28,.45)';ctx.fill();
+      ctx.beginPath();ctx.arc(s.x,s.y,rr,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();
       if(weak){ctx.save();ctx.setLineDash([3,2.5]);ctx.strokeStyle='#f5a524';ctx.stroke();ctx.restore();}else ctx.stroke();
-      if(big){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
+      if(big&&rr>=8){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
       pinsOnScreen.push([s.x,s.y,rp]);}
     ctx.globalAlpha=1;
   }
@@ -317,6 +367,19 @@ function draw(){
 }
 map.on('render',draw);
 
+/* Thin spots: a solid dot about 25 yd across on the ground, never smaller than a few pixels, so thin ice
+   stands out at every zoom. Fades with age; see spotOf. */
+function drawSpots(z){
+  if(!spots.length)return;
+  ctx.lineWidth=1.5;
+  for(const sp of spots){const r=sp.r,p=map.project([r.lon,r.lat]);if(p.x<-30||p.y<-30||p.x>W+30||p.y>H+30)continue;
+    const rad=Math.max(23/mpp(r.lat,z),z<8?4.5:6);
+    ctx.globalAlpha=sp.a;
+    if(sp.n>=3){ctx.beginPath();ctx.arc(p.x,p.y,rad*1.9,0,Math.PI*2);ctx.fillStyle=iceCSS(r.inches);ctx.globalAlpha=sp.a*0.35;ctx.fill();ctx.globalAlpha=sp.a;}
+    ctx.beginPath();ctx.arc(p.x,p.y,rad,0,Math.PI*2);ctx.fillStyle=iceCSS(r.inches);ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,.85)';ctx.stroke();}
+  ctx.globalAlpha=1;
+}
 function updateMode(z){
   const m=z<7.8?0:z<10.1?1:2;
   $('#modeName').textContent=['Lake averages','Blended readings','Individual readings'][m];
@@ -795,7 +858,7 @@ map.on('click',async e=>{
     return;
   }
   if(pinAlpha(map.getZoom())>0.3){let best=null,bd=18*18;
-    for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<bd){bd=d;best=r;}}
+    for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<=bd){bd=d;best=r;}}
     if(best){markup.closePop();showPop(best);selectLake(best.lake,false);return;}}
   hidePop();
   if(markup.click(e))return;
