@@ -40,3 +40,7 @@ Plain-language rules for the lake average, the map blend, pins and thin spots. T
 - Pins: the newest are drawn on top and win taps. Pins replaced by a newer report within 2 km shrink and fade. Flagged or disputed pins get a dashed amber ring.
 - Zoom: under 7.8 shows lake averages, 7.8–10.1 the blend, over 10.1 individual readings. Thin spot dots show at all of them.
 - A lake with no report in 4 days is marked "Stale".
+
+## Editing a report
+
+The poster can edit their own report (thickness, snow, ice type, note, photo) from its pin. The lake, spot and time can't change; to move a report, delete it and post again. An edited report shows "edited". A new thickness clears earlier "I saw this too" votes and is checked again for being far off the rest of the lake; "Doesn't match" votes stay. Flags, vote counts and hiding stay server-only. See supabase/migrations/20261212_edit_own_reports.sql.
