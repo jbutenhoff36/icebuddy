@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>About IceBuddy and help</title>
+<meta name="description" content="How IceBuddy works: reporting ice, how reports are averaged and trusted, alerts, sharing, and adding the app to your Home Screen.">
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+  :root{--bg:#f7f9fb;--fg:#1b2733;--muted:#56606b;--link:#1565c0;--warn:#fde9e3;--warnfg:#8a1f00}
+  @media (prefers-color-scheme:dark){:root{--bg:#10161c;--fg:#e6edf3;--muted:#9aa7b3;--link:#64b5f6;--warn:#3a1a12;--warnfg:#ffb59e}}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:680px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:28px 0 6px}
+  p,li{color:var(--fg)}.muted{color:var(--muted)}a{color:var(--link)}
+  .warn{background:var(--warn);color:var(--warnfg);border-radius:8px;padding:14px 16px;margin:18px 0}
+  .warn p{color:inherit;margin:.4em 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>About IceBuddy</h1>
+  <p class="muted">Free ice reports for Minnesota lakes, shared by the people who drill them.</p>
+  <p>IceBuddy is a map of every Minnesota lake. Anyone can see recent ice thickness reports; signing in lets you add your own, confirm other people's, and get alerts. It's free and has no ads.</p>
+
+  <div class="warn">
+    <p><b>No ice is ever guaranteed safe.</b> Reports describe one spot at one moment and can be wrong. Check the ice yourself as you go, carry safety gear, and follow the <a href="https://www.dnr.state.mn.us/safety/ice/index.html">Minnesota DNR ice safety guidelines</a>. Call 911 in an emergency.</p>
+  </div>
+
+  <h2>Find a lake</h2>
+  <ul>
+    <li>Search by name, or tap a lake on the map. The lake card shows its average ice, the latest reports and the weather.</li>
+    <li>Zoomed out, each lake is colored by its average. Zoom in to see the blend across the lake, then individual reports as pins.</li>
+    <li>Use <b>Dates</b> to change which reports count: the last 30 days (the default), the last 24 hours or 7 days, this winter, last winter, all dates, or dates you pick. Handy for comparing years.</li>
+    <li>A lake with no report in 4 days is marked <b>Stale</b>.</li>
+  </ul>
+
+  <h2>Report ice</h2>
+  <ol>
+    <li>Sign in with Google or with a code we email you. No password.</li>
+    <li>Tap <b>Report ice</b>, enter the thickness, and optionally snow on top, ice type (clear, white, or clear under white), a note and a photo.</li>
+    <li>Use your GPS spot, or pick the spot on the map.</li>
+  </ol>
+  <p>Your report shows your public name if you set one, or stays anonymous. You can delete your own reports and your whole account any time from <b>Your account</b>.</p>
+
+  <h2>How reports are averaged</h2>
+  <ul>
+    <li><b>Newer ice wins.</b> Ice grows, so an older report fades once someone reports the same or thicker ice nearby. Thin readings go out of date fastest.</li>
+    <li><b>A newer thin report doesn't erase older thick ice.</b> Ice rarely thins until spring, so a single thin report is treated as a possible bad reading or a local thin spot.</li>
+    <li><b>Odd ones out count less</b> until two more people report something similar. That keeps one mistake, or one fake, from moving a lake's average.</li>
+    <li><b>Thin spots stay visible.</b> Any report under 4 inches leaves a red spot on the map at every zoom level. It fades over about a day, or about three days if several people agree.</li>
+  </ul>
+
+  <h2>Trust</h2>
+  <ul>
+    <li>Tap <b>I saw this too</b> on a report that matches what you found, or <b>Doesn't match</b> if it doesn't. Confirmed reports count more and disputed ones count less.</li>
+    <li>Use <b>Report this</b> for anything fake, rude or unsafe. Three reports from different people hide it until a moderator looks.</li>
+    <li>Resorts and guides can ask for an <b>Official</b> badge on their ice roads and markings. The badge says who posted it, not that the ice is safe.</li>
+  </ul>
+
+  <h2>Alerts</h2>
+  <p>Tap <b>Notify me</b> on a lake to get a phone notification when someone reports there, or when the average goes above or below a thickness you choose. On iPhone, notifications only work after you add IceBuddy to your Home Screen (below).</p>
+
+  <h2>Add IceBuddy to your Home Screen</h2>
+  <ul>
+    <li><b>iPhone or iPad (Safari):</b> tap the Share button, then <b>Add to Home Screen</b>, then open IceBuddy from its new icon.</li>
+    <li><b>Android (Chrome):</b> tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>.</li>
+    <li><b>Computer:</b> in Chrome or Edge, use the install icon at the right end of the address bar.</li>
+  </ul>
+  <p>It then opens full screen like any other app. There's nothing to download from an app store.</p>
+
+  <h2>Share</h2>
+  <p>The <b>Share</b> button sends a link to the app, a lake or a single report by text, email or Facebook, or shows a QR code a friend can scan. You can also print a QR sign for a bait shop or resort.</p>
+
+  <h2>Contact</h2>
+  <p>Questions, bugs or ideas: <a href="mailto:icebuddymn@gmail.com">icebuddymn@gmail.com</a>.</p>
+  <p class="muted"><a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="/credits.html">Credits</a> · <a href="/">Back to the map</a></p>
+</main>
+</body>
+</html>

@@ -2,6 +2,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { supabase } from './supabase.js';
+import './errors.js';
 import * as markup from './markup.js';
 import * as editor from './editor.js';
 import * as resort from './resort.js';
