@@ -950,7 +950,8 @@ map.on('click',async e=>{
   if(pinAlpha(map.getZoom())>0.3){let best=null,bd=18*18;
     for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<=bd){bd=d;best=r;}}
     // A pin shows only its own report. The lake panel opens from a tap on the lake itself, and stays as it is here.
-    if(best){markup.closePop();showPop(best);return;}}
+    // On phones the bottom panel folds away too, so the pin and its popup have the whole map.
+    if(best){markup.closePop();if(!wide())setSheet('min',false);showPop(best);return;}}
   hidePop();
   if(markup.click(e))return;
   if(f)selectLake(f.properties.id,false,f.properties);else clearSel();
@@ -1172,7 +1173,7 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
   if(deepR&&/^[A-Za-z0-9-]{1,64}$/.test(deepR)){
     const r=reports.find(x=>String(x.id)===deepR);
     if(r){const go=()=>{map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,
-        offset:[0,innerHeight*(wide()?0.62:0.45)-innerHeight/2]});map.once('moveend',()=>showPop(r));};
+        offset:[0,innerHeight*(wide()?0.62:0.45)-innerHeight/2]});map.once('moveend',()=>{if(!wide())setSheet('min',false);showPop(r);});};
       map.isMoving()?map.once('moveend',go):go();}
     else setTimeout(()=>toast('That report is older than 30 days or was removed, so it isn’t on the map now. Here are the latest reports for this lake.',6000),1600);}}
 setInterval(()=>{if(!document.hidden)refresh();},120000);
