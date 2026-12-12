@@ -70,6 +70,18 @@ function useNativeGps(Geolocation) {
   } catch (e) {
     console.warn('native GPS not used', e);
   }
+  // main.js asks the browser whether location is allowed before it asks for a fix. Inside the Android
+  // app the web view answers "denied" even when the app may ask, which stopped GPS reports. Answer from
+  // the phone's real app permission instead.
+  const perms = navigator.permissions;
+  if (perms?.query) {
+    const query = perms.query.bind(perms);
+    try {
+      perms.query = d => d?.name !== 'geolocation' ? query(d) : Geolocation.checkPermissions()
+        .then(p => ({ state: p.location === 'granted' || p.coarseLocation === 'granted' ? 'granted' : p.location === 'denied' ? 'denied' : 'prompt' }))
+        .catch(() => ({ state: 'prompt' }));
+    } catch (e) { }
+  }
 }
 
 /* ---------- opening a lake from a notification or a link ---------- */
