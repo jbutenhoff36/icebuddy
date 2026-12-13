@@ -2,13 +2,15 @@
 // (Web Share API) when there is one, a copy-link button that always works, and a QR code to scan in
 // person. Links are plain ?lake=<id>[&r=<report id>] URLs that main.js opens on load.
 import qrcode from 'qrcode-generator';
+import { isNative, SITE } from './native.js';
 
 const $ = s => document.querySelector(s);
 const dlg = () => $('#shareDlg');
 
 /** The public link for the app, a lake, or one report on a lake. */
 export function shareLink(lakeId, reportId) {
-  const base = new URL(import.meta.env.BASE_URL, location.origin).href;
+  // In the store apps the page's own address is internal to the phone, so links use the public site.
+  const base = isNative ? SITE : new URL(import.meta.env.BASE_URL, location.origin).href;
   if (!lakeId) return base;
   // Keep the colon in ids like mn:48000200 readable; it is allowed in a query string.
   const enc = v => encodeURIComponent(v).replace(/%3A/gi, ':');

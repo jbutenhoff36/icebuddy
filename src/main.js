@@ -9,10 +9,12 @@ import {checkVideo} from './video.js';
 import * as resort from './resort.js';
 import * as depth from './depth.js';
 import { openShare, initShare, shareLink } from './share.js';
+import * as native from './native.js';
 import './style.css';
 import './a11y.css';
 
 const $=s=>document.querySelector(s);
+native.start();
 /* small per-device settings */
 const store={get(k){try{return localStorage.getItem('icebuddy.'+k);}catch(e){return null;}},set(k,v){try{localStorage.setItem('icebuddy.'+k,v);}catch(e){}}};
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -132,6 +134,10 @@ function rangeTxt(){
   if(a.getFullYear()!==b.getFullYear()||a.getFullYear()!==new Date().getFullYear())o.year='numeric';
   return a.toLocaleDateString(undefined,o)+' – '+b.toLocaleDateString(undefined,o);
 }
+const OFFLINE_KEY='icebuddy.offlineReports';let offlineToast=false;
+function saveOffline(data){try{localStorage.setItem(OFFLINE_KEY,JSON.stringify({at:Date.now(),data}));}catch(e){}}
+function offlineReports(){try{const o=JSON.parse(localStorage.getItem(OFFLINE_KEY)||'null');
+  return o&&Date.now()-o.at<30*864e5&&Array.isArray(o.data)?o:null;}catch(e){return null;}}
 async function loadReports(){
   if(live())setRange(range.mode);
   const COLS='id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes,hidden_at';
@@ -145,7 +151,12 @@ async function loadReports(){
   if(error&&error.code==='42703')({data,error}=await ask(COLS+',edited_at'));
   if(error&&error.code==='42703')({data,error}=await ask(COLS));
   $('#videoRow').hidden=!videoCol;
-  if(error){console.warn('readings',error);toast('Could not load reports. Showing the map without them.');reports=[];return;}
+  if(error){console.warn('readings',error);
+    // No signal on the ice: show the last current reports this phone saw, if any.
+    const saved=range.mode==='now'?offlineReports():null;
+    if(saved){if(!offlineToast)toast(`No connection. Showing reports saved ${new Date(saved.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}.`,5000);offlineToast=true;data=saved.data;}
+    else{toast('Could not load reports. Showing the map without them.');reports=[];return;}}
+  else{offlineToast=false;if(range.mode==='now')saveOffline(data);}
   if(data.length===5000)toast('That date range has a lot of reports, so only the newest 5,000 are shown. Pick a shorter range to see the rest.',5000);
   histRef=data.length?Math.max(...data.map(r=>Date.parse(r.observed_at))):Math.min(Date.now(),range.to);
   const ref=refT();
@@ -728,7 +739,7 @@ function authErr(error){
 $('#authForm').addEventListener('submit',async e=>{
   e.preventDefault();const email=$('#authEmail').value.trim();if(!email)return;
   $('#authSend').disabled=true;$('#authMsg').textContent='Sending…';
-  const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+import.meta.env.BASE_URL}});
+  const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:native.isNative?native.SITE:location.origin+import.meta.env.BASE_URL}});
   $('#authSend').disabled=false;
   if(error){$('#authMsg').textContent=authErr(error);return;}
   authEmailSent=email;$('#authMsg').textContent='It can take a minute. Check spam if you don’t see it.';authStep(true);
@@ -742,7 +753,7 @@ $('#codeForm').addEventListener('submit',async e=>{
 });
 /* "Continue with Google" shows only once the Google provider is switched on in Supabase. */
 fetch(import.meta.env.VITE_SUPABASE_URL+'/auth/v1/settings',{headers:{apikey:import.meta.env.VITE_SUPABASE_KEY}})
-  .then(r=>r.ok?r.json():null).then(j=>{if(j?.external?.google){$('#googleBtn').hidden=false;$('#googleOr').hidden=false;}}).catch(()=>{});
+  .then(r=>r.ok?r.json():null).then(j=>{if(j?.external?.google&&!native.isNative){$('#googleBtn').hidden=false;$('#googleOr').hidden=false;}}).catch(()=>{});
 $('#googleBtn').addEventListener('click',async()=>{
   $('#authMsg').textContent='Opening Google…';
   const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+import.meta.env.BASE_URL+location.search}});
@@ -1108,6 +1119,7 @@ let alertLake=null,myAlerts=[];
 const b64u=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0));};
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent),standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
 function pushNote(){
+  if(native.isNative)return 'We’ll ask to send notifications when you save.';
   if(isIOS&&!standalone)return 'On iPhone, notifications only work after you add IceBuddy to your Home Screen: tap Share, then “Add to Home Screen”, and open it from there.';
   if(!('PushManager' in window))return 'This browser can’t show notifications. Try Chrome or Safari on your phone.';
   if(Notification.permission==='denied')return 'Notifications are blocked for IceBuddy. Allow them in your browser’s site settings, then save the alert again.';
@@ -1115,6 +1127,7 @@ function pushNote(){
 }
 function withTimeout(p,ms,msg){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]);}
 async function ensurePush(){
+  if(native.isNative)return native.registerPush(supabase,user.id);
   if(!('serviceWorker' in navigator)||!('PushManager' in window))throw new Error(pushNote());
   if(isIOS&&!standalone)throw new Error(pushNote());
   const perm=await Notification.requestPermission();
@@ -1236,7 +1249,7 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
         :`Showing ${got.n} private ${got.n===1?'item':'items'} ${got.by||'a friend'} sent you. It stays on your map on this device until they stop sharing or you remove it.`,7000);}}}
 setInterval(()=>{if(!document.hidden)refresh();},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
-if('serviceWorker' in navigator&&import.meta.env.PROD)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&import.meta.env.PROD&&!native.isNative)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});
 
 // On phones the panel is a bottom sheet: keep the map credits line just above it.
 {const pn=document.getElementById('panel');if(pn&&window.ResizeObserver)new ResizeObserver(()=>document.documentElement.style.setProperty('--sheet-h',pn.offsetHeight+'px')).observe(pn);}

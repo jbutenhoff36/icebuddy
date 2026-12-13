@@ -1,0 +1,28 @@
+{
+  "appId": "com.northernlogic.icebuddy",
+  "appName": "IceBuddy",
+  "webDir": "dist",
+  "backgroundColor": "#0f3b57",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "appReadyTimeout": 15000,
+      "resetWhenUpdate": true
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "alert",
+        "sound"
+      ]
+    },
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "backgroundColor": "#0f3b57",
+      "showSpinner": false
+    }
+  }
+}
