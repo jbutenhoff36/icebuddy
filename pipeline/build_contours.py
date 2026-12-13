@@ -10,7 +10,7 @@ map-date layers are read; the 1 GB elevation raster in the same zip is skipped.
 
 Output:
   contours.pmtiles   vector tiles, layer "contours": lake (app lake id), ft (depth in feet, positive),
-                     major (1 on every 10 ft line, for labels and a heavier line). z10 to z13;
+                     major (1 on every 10 ft line, for labels and a heavier line). z8 to z13;
                      MapLibre stretches z13 for closer zooms.
   depth_lakes.json   {lake id: survey year} for every lake that has a chart, so the lake panel can say so.
   contours_report.md counts and sizes.
@@ -27,7 +27,7 @@ from shapely import STRtree, box
 
 WEB = 20037508.342789244
 EXTENT, BUFFER = 4096, 32
-ZMIN, ZMAX = 10, 13
+ZMIN, ZMAX = 8, 13
 
 
 def gdb_path(src):
