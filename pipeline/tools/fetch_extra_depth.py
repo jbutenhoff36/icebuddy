@@ -59,10 +59,22 @@ def to_geojson(j):
 
 try:
   say("## Ontario MNRF bathymetry")
-  idx = to_geojson(query(31))
-  json.dump(idx, gzip.open(os.path.join(out, "ontario_bathy_index.geojson.gz"), "wt"))
-  say(f"- survey index polygons: {len(idx['features'])}")
-  ids = sorted(query(30, returnIdsOnly="true", f="json")["objectIds"] or [])
+  try:
+      idx = to_geojson(query(31, returnGeometry="false"))
+      json.dump(idx, gzip.open(os.path.join(out, "ontario_bathy_index.geojson.gz"), "wt"))
+      say(f"- survey index rows near MN: {len(idx['features'])}")
+  except Exception as e:
+      say(f"- index failed: {e}")
+  ids = set()
+  for x in range(-954, -894, 10):            # one-degree by 0.7-degree cells; the service errors on big boxes
+      for y in (480, 487):
+          env = json.dumps({"xmin": x / 10, "ymin": y / 10, "xmax": x / 10 + 1, "ymax": y / 10 + 0.7,
+                            "spatialReference": {"wkid": 4326}})
+          try:
+              ids |= set(query(30, geometry=env, returnIdsOnly="true", inSR=None, outSR=None)["objectIds"] or [])
+          except Exception as e:
+              say(f"- cell {x/10},{y/10} failed: {e}")
+  ids = sorted(ids)
   say(f"- lines: {len(ids)}")
   feats = []
   for i in range(0, len(ids), 400):
@@ -96,7 +108,7 @@ def superior():
   st = json.loads(subprocess.check_output(["gdalinfo", "-json", "-stats", "/tmp/sup_mn.tif"]))["bands"][0]
   lo, hi = st["minimum"], st["maximum"]
   say("- MN clip min/max:", lo, hi)
-  sign = -1 if abs(lo) > abs(hi) else 1          # depths stored as negative elevations, or positive depths
+  sign = -1   # elevation above low water datum in meters: the lake bed is negative (Superior's deepest is -405), land positive
   FT = list(range(10, 101, 10)) + list(range(150, 401, 50))
   levels = [str(sign * ft * 0.3048) for ft in FT]
   subprocess.check_call(["gdal_contour", "-q", "-a", "elev", "-fl", *levels, "/tmp/sup_mn.tif", "/tmp/sup.geojson"])
@@ -104,7 +116,7 @@ def superior():
   for f in g["features"]:
       f["properties"] = {"ft": int(round(abs(f["properties"]["elev"]) / 0.3048))}
   json.dump(g, gzip.open(os.path.join(out, "superior_contours.geojson.gz"), "wt"))
-  say(f"- contour lines: {len(g['features'])} at {FT} ft (sign {sign}, grid assumed in meters below low water datum)")
+  say(f"- contour lines: {len(g['features'])} at {FT} ft (sign {sign}, meters relative to low water datum, lake bed negative)")
 
 try:
   superior()
