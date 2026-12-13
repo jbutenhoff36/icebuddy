@@ -69,6 +69,9 @@ loadColors();
 
 /* ---------- lakes ---------- */
 const INDEX=new Map(IDX.lakes.map(r=>[r[0],{id:r[0],name:r[1],county:r[2],center:[r[3],r[4]],bbox:r[5],acres:r[6]}]));
+// Counts come from the data so they stay right after each lake rebuild.
+$('#loading b').textContent=`Loading ${IDX.lakes.length.toLocaleString()} Minnesota lakes…`;
+$('#q').placeholder=`Search ${IDX.lakes.filter(r=>r[1]).length.toLocaleString()} named Minnesota lakes`;
 const lakes=new Map();               // lakes we know about this session (reported or selected)
 function lakeInfo(id,props){
   if(lakes.has(id))return lakes.get(id);
@@ -238,10 +241,15 @@ const dotFC=()=>fc(reported().filter(l=>l.center).map(l=>({type:'Feature',proper
 /* ---------- map ---------- */
 const wide=()=>innerWidth>760;
 const MN=[[-97.3,43.45],[-89.45,49.4]];
-const map=new maplibregl.Map({container:'map',attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
+/* Without WebGL (switched off, blocked by the browser, or a very old phone) the map can't start.
+   Say so plainly instead of leaving the loading bar up forever. errors.js still logs it. */
+function noMap(){const b=$('#loading .bar');if(b)b.hidden=true;$('#loading b').textContent='This browser can’t show the map';
+  $('#ltxt').textContent='IceBuddy needs WebGL, which is turned off or blocked here. Try updating your browser, turning on hardware acceleration in its settings, or opening IceBuddy in Chrome or Safari.';}
+const map=(()=>{try{return new maplibregl.Map({container:'map',attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
   bounds:MN,fitBoundsOptions:{padding:{top:wide()?60:120,bottom:wide()?60:innerHeight*0.53,left:wide()?380:20,right:wide()?260:20}},
   maxBounds:[[-104,41],[-83,52]],minZoom:4.5,maxZoom:15.5,
-  style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':css('--land')}}]}});
+  style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':css('--land')}}]}});}
+  catch(e){noMap();throw e;}})();
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
 /* 2D/3D: tilt only from the button, so a two-finger swipe can't tip the map by accident. */
@@ -500,6 +508,9 @@ function renderList(){
   if(sel&&sel.avg==null){ul.append(el('li','sec','Selected lake'),lakeRow(sel,true),el('li','sec','Lakes with reports'));}
   $('#count').textContent=ls.length+(ls.length===1?' lake':' lakes')+(isHist()?' with reports in these dates':' with reports');
   for(const l of ls)ul.append(lakeRow(l,selected===l.id));
+  // Nothing in these dates (a quiet day, or early in the season): say what to try instead of an empty list.
+  if(!ls.length)ul.append(el('li','empty',range.mode==='now'?'No ice reports in the last 30 days yet. Search for your lake, or tap Report ice to add the first one.'
+    :'No ice reports in these dates. Pick a wider range under Dates, or tap Report ice to add one.'));
 }
 async function selectLake(id,fly,props){
   if(fcLakeRef&&fcLakeRef.id!==id)$('#fc').hidden=true;
@@ -720,6 +731,10 @@ initShare(toast);
 let adding=false;
 function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,ms);}
 
+/* Messages IceBuddy's database writes for people (hourly limits, the 3-day vote rule) read fine on their own,
+   so show them without a "Could not save" lead-in. Anything else keeps the lead-in. */
+const ownMsg=e=>!!e?.message&&(e.code==='P0001'||(e.code==='23514'&&!/violates/i.test(e.message)));
+const errText=(e,lead)=>ownMsg(e)?e.message:lead+e.message;
 /* ---------- dialogs ---------- */
 document.querySelectorAll('dialog [data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));
 resort.init(supabase,{needUser,toast,onOfficialChange:()=>markup.reload()});
@@ -928,7 +943,7 @@ async function saveEdit(){
     const {data,error}=await supabase.from('readings').update({...f,photo_path}).eq('id',r.id).select('id');
     if(error||!data?.length){
       if(photoBlob)supabase.storage.from('photos').remove([photo_path]);
-      toast(error?'Could not save your changes: '+error.message:'Could not save your changes. Sign in again and try once more.',4500);return;}
+      toast(error?errText(error,'Could not save your changes: '):'Could not save your changes. Sign in again and try once more.',4500);return;}
     if(r.photo&&r.photo!==photo_path)supabase.storage.from('photos').remove([r.photo]);
     closeReport();await refresh();
     const nr=reports.find(x=>x.id===r.id);if(nr)showPop(nr);
@@ -987,7 +1002,7 @@ async function submitReading(l,lon,lat){
   const {error}=await supabase.from('readings').insert({lake_id:l.id,...f,photo_path,location:`SRID=4326;POINT(${lon} ${lat})`});
   if(error){
     if(photo_path)supabase.storage.from('photos').remove([photo_path]);
-    toast(error.code==='23514'?`That spot is not on ${label(l)}. Reports can only go on the lake.`:'Could not save the report: '+error.message,4500);return false;}
+    toast(error.code==='23514'&&/on the lake/i.test(error.message)?`That spot is not on ${label(l)}. Reports can only go on the lake.`:errText(error,'Could not save the report: '),5000);return false;}
   $('#addNote').value='';$('#addVideo').value='';videoMsg('');$('#photoDel').click();
   if(isHist())setRange('now');
   await refresh();selected=l.id;map.setFilter('sel',['==',['get','id'],l.id]);renderList();
@@ -1074,7 +1089,7 @@ $('#flagForm').addEventListener('submit',async e=>{
   const {error}=await supabase.from('flags').insert(row);
   $('#flagSend').disabled=false;
   if(error&&error.code==='23505'){$('#flagDlg').close();toast('You already reported this. Thanks.');return;}
-  if(error){$('#flagMsg').textContent='Couldn’t send that: '+error.message;return;}
+  if(error){$('#flagMsg').textContent=errText(error,'Couldn’t send that: ');return;}
   $('#flagDlg').close();toast('Thanks. We’ll take a look.',3500);
 });
 
@@ -1156,7 +1171,7 @@ async function vote(r,kind,batch=false){
   const {error}=had===kind
     ?await supabase.from('report_votes').delete().eq('reading_id',id).eq('user_id',user.id)
     :await supabase.from('report_votes').upsert({reading_id:id,user_id:user.id,kind});
-  if(error){toast('Could not save that: '+error.message);return;}
+  if(error){toast(errText(error,'Could not save that: '),5000);return;}
   if(had===kind)myVotes.delete(id);else myVotes.set(id,kind);
   await refresh();
   const nr=reports.find(x=>x.id===id);if(nr&&popFor)showPop(nr);
