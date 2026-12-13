@@ -826,7 +826,29 @@ $('#delBtn').addEventListener('click',async()=>{const b=$('#delBtn');b.disabled=
 $('#acctNameSave').addEventListener('click',async()=>{if(await saveName($('#acctName').value,$('#authMsg')))toast('Name saved.');});
 $('#nameSave').addEventListener('click',async()=>{if(await saveName($('#nameInput').value,$('#nameMsg')))$('#nameDlg').close();});
 $('#nameSkip').addEventListener('click',async()=>{await saveName('',null);$('#nameDlg').close();});
-$('#nameDlg').addEventListener('close',()=>{const f=afterSignIn;afterSignIn=null;f&&f();});
+// A new account sees the quick tips once, after picking a name; then whatever they were doing carries on.
+$('#nameDlg').addEventListener('close',()=>{const f=afterSignIn;afterSignIn=null;if(!store.get('tips'))openTips(f);else f&&f();});
+
+/* ---------- quick tips: once after a new account's first sign-in, and any time from Your account or Tips ---------- */
+const TIPS=[
+  ['Find your lake','Search by name at the top, or tap a lake on the map. Its card shows the average ice, the latest reports and the weather.'],
+  ['Read the colors','Each lake is colored by the ice people reported. Zoom in to see single reports as pins. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
+  ['Report ice','Open a lake and tap Report ice here. Enter the thickness, add snow, a note or a photo if you like, and use your GPS spot or pick the spot on the map.'],
+  ['Help others trust reports','Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. Use Report this for anything fake, rude or unsafe.'],
+  ['Mark up the lake','Tap Mark up lake to draw plowed roads, trails, pressure ridges and hazards so others can see them.'],
+  ['Get alerts','Tap Notify me on a lake to hear when someone reports there, or when the ice passes a thickness you pick. You can see these tips again under Your account.'],
+];
+let tipAt=0,tipsThen=null;
+function showTip(i){tipAt=i;const last=i===TIPS.length-1;
+  $('#tipsStep').textContent=`Quick tip ${i+1} of ${TIPS.length}`;$('#tipsTitle').textContent=TIPS[i][0];$('#tipsBody').textContent=TIPS[i][1];
+  $('#tipsNext').textContent=last?'Done':'Next';$('#tipsBack').hidden=i===0;$('#tipsSkip').hidden=last;}
+function openTips(then){tipsThen=then||null;showTip(0);$('#tipsDlg').showModal();$('#tipsNext').focus();}
+$('#tipsNext').addEventListener('click',()=>tipAt<TIPS.length-1?showTip(tipAt+1):$('#tipsDlg').close());
+$('#tipsBack').addEventListener('click',()=>showTip(Math.max(0,tipAt-1)));
+$('#tipsSkip').addEventListener('click',()=>$('#tipsDlg').close());
+$('#tipsDlg').addEventListener('close',()=>{store.set('tips','seen');const f=tipsThen;tipsThen=null;f&&f();});
+$('#acctTips').addEventListener('click',()=>{$('#authDlg').close();openTips();});
+$('#tipsLink').addEventListener('click',e=>{e.preventDefault();openTips();});
 async function loadProfile(){
   if(!user){profile=null;return;}
   const {data}=await supabase.from('profiles').select('display_name,asked_name').eq('id',user.id).maybeSingle();

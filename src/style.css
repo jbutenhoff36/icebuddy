@@ -222,6 +222,10 @@ body.adding #rp.peek{display:none}
 .dlg .x{position:absolute;right:8px;top:8px;border:0;background:transparent;cursor:pointer;color:var(--ink-3);font-size:18px;width:32px;height:32px;border-radius:8px}
 .dlg .msg{font-size:13px;margin:8px 0}
 .dlg .btns{margin-top:8px}
+#tipsDlg .tipstep{font-size:12px;color:var(--ink-3);margin:0 0 4px}
+#tipsDlg #tipsBody{min-height:4.4em}
+#tipsDlg .btns{align-items:center}
+#tipsDlg #tipsSkip{margin-left:auto}
 .lakepick{position:relative;display:block}
 .hits{position:absolute;left:0;right:0;top:44px;z-index:2;list-style:none;margin:0;padding:4px;background:var(--panel-solid);border:1px solid var(--rule);border-radius:9px;box-shadow:var(--shadow);max-height:240px;overflow:auto}
 .hits li{padding:8px 10px;border-radius:6px;cursor:pointer;font-size:14px;color:var(--ink)}

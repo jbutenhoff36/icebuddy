@@ -13,7 +13,7 @@ const store = {
 let map, opts = {}, on = false, charted = null, btn;
 const MINZ = 9;      // charts appear from here; until ALLZ only the 10, 20, 30 ft lines, so big lakes read at a glance
 const ALLZ = 10.5;
-const SAFETY = 'Depth charts are old DNR lake surveys, for reference only. Water depth tells you nothing about ice thickness or safety, and they are not for navigation.';
+const SAFETY = 'Depth charts show old DNR surveys of water depth, not ice. Not for navigation.';
 
 function colors() {
   const sat = opts.getSatellite ? opts.getSatellite() : false;
@@ -59,7 +59,7 @@ export function set(next, save = true) {
   for (const id of ['depth-lines', 'depth-labels']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   if (on && save) {
     const z = map.getZoom();
-    opts.toast(z < MINZ ? 'Depth charts on. Zoom in to a lake to see them. ' + SAFETY : SAFETY, 9000);
+    opts.toast(z < MINZ ? 'Depth charts on. Zoom in to a lake to see them. ' + SAFETY : SAFETY, z < MINZ ? 5000 : 4000);
   }
 }
 export const isOn = () => on;
