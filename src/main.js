@@ -508,6 +508,9 @@ function renderList(){
   if(sel&&sel.avg==null){ul.append(el('li','sec','Selected lake'),lakeRow(sel,true),el('li','sec','Lakes with reports'));}
   $('#count').textContent=ls.length+(ls.length===1?' lake':' lakes')+(isHist()?' with reports in these dates':' with reports');
   for(const l of ls)ul.append(lakeRow(l,selected===l.id));
+  // Nothing in these dates (a quiet day, or early in the season): say what to try instead of an empty list.
+  if(!ls.length)ul.append(el('li','empty',range.mode==='now'?'No ice reports in the last 30 days yet. Search for your lake, or tap Report ice to add the first one.'
+    :'No ice reports in these dates. Pick a wider range under Dates, or tap Report ice to add one.'));
 }
 async function selectLake(id,fly,props){
   if(fcLakeRef&&fcLakeRef.id!==id)$('#fc').hidden=true;
