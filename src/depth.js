@@ -75,7 +75,8 @@ export function restyle() {
 
 /* For the lake panel: the year the DNR surveyed this lake, true if charted but undated, or null. */
 export function chartFor(id) {
-  if (!charted || !(id in charted)) return null;
+  if (!charted) return undefined;          // list not loaded yet
+  if (!(id in charted)) return null;
   return charted[id] || true;
 }
 
