@@ -11,7 +11,8 @@ const store = {
 };
 
 let map, opts = {}, on = false, charted = null, btn;
-const MINZ = 10.5;   // charts appear from here; below it a lake is too small on screen to read them
+const MINZ = 9;      // charts appear from here; until ALLZ only the 10, 20, 30 ft lines, so big lakes read at a glance
+const ALLZ = 10.5;
 const SAFETY = 'Depth charts are old DNR lake surveys, for reference only. Water depth tells you nothing about ice thickness or safety, and they are not for navigation.';
 
 function colors() {
@@ -25,11 +26,12 @@ function addLayers(before) {
     attribution: 'Depth contours: Minnesota DNR' });
   const vis = on ? 'visible' : 'none';
   map.addLayer({ id: 'depth-lines', type: 'line', source: 'depth', 'source-layer': 'contours', minzoom: MINZ,
+    filter: ['any', ['==', ['get', 'major'], 1], ['>=', ['zoom'], ALLZ]],
     layout: { visibility: vis, 'line-join': 'round' },
     paint: {
       'line-color': c.line,
       'line-opacity': ['interpolate', ['linear'], ['zoom'], MINZ, 0, MINZ + 0.5, ['case', ['==', ['get', 'major'], 1], 0.62, 0.34]],
-      'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'major'], 1], 0.9, 0.5], 15, ['case', ['==', ['get', 'major'], 1], 1.8, 1]],
+      'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.7, 11, ['case', ['==', ['get', 'major'], 1], 0.9, 0.5], 15, ['case', ['==', ['get', 'major'], 1], 1.8, 1]],
     } }, before);
   map.addLayer({ id: 'depth-labels', type: 'symbol', source: 'depth', 'source-layer': 'contours', minzoom: 12,
     // 10, 20, 30 ft lines get a label from zoom 12; every line is labeled once you are close in.
@@ -96,14 +98,14 @@ export function drawOver(ctx, lakeIds) {
   if (z < MINZ) return;
   const fade = Math.min(1, (z - MINZ) / 0.5);
   const k = Math.max(0, Math.min(1, (z - 11) / 4));
-  const width = major => major ? 0.9 + 0.9 * k : 0.5 + 0.5 * k;
+  const width = major => (major ? 1.1 + 0.9 * k : 0.6 + 0.5 * k) * (z < 11 ? 0.85 : 1);
   const feats = map.queryRenderedFeatures({ layers: ['depth-lines'] });
   if (!feats.length) return;
   const c = colors();
   ctx.save();
   ctx.strokeStyle = c.line; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   for (const major of [0, 1]) {
-    ctx.globalAlpha = fade * (major ? 0.75 : 0.45);
+    ctx.globalAlpha = fade * (major ? 0.9 : 0.6);
     ctx.lineWidth = width(major);
     ctx.beginPath();
     for (const f of feats) {
@@ -118,4 +120,4 @@ export function drawOver(ctx, lakeIds) {
   ctx.restore();
 }
 /* How much to lighten the ice-color blend so depth labels show through it. */
-export const blendFactor = () => (on && map && map.getZoom() >= MINZ ? 0.65 : 1);
+export const blendFactor = () => (on && map && map.getZoom() >= MINZ ? 0.55 : 1);
