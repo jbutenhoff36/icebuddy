@@ -278,7 +278,7 @@ map.on('load',()=>{
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
   markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id)});
-  editor.init(map,supabase,{needUser,toast,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
+  editor.init(map,supabase,{needUser,toast,sendPrivate,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false)});
   setSatellite(store.get('sat')==='on',false);
   depth.init(map,{base:BASE,before:'sel',toast,getSatellite:()=>satellite,onCharted:()=>{if(selected)renderList();}});
@@ -403,10 +403,15 @@ function drawSpots(z){
   ctx.globalAlpha=1;
 }
 function updateMode(z){
-  const m=z<7.8?0:z<10.1?1:2;
-  $('#modeName').textContent=['Lake averages','Blended readings','Individual readings'][m];
-  document.querySelectorAll('#mode .steps i').forEach((e,i)=>e.classList.toggle('on',i<=m));
-  $('#zl').textContent='zoom '+z.toFixed(1);
+  // A map scale: the longest round distance (feet up close, miles farther out) that fits in about 110 px.
+  const lat=map.getCenter().lat,maxFt=mpp(lat,z)*110*3.28084;
+  const nice=v=>{const p=Math.pow(10,Math.floor(Math.log10(v)));return [5,2,1].map(k=>k*p).find(x=>x<=v)||p;};
+  let ft,txt;
+  if(maxFt<2640){ft=nice(maxFt);txt=ft.toLocaleString()+' ft';}
+  else{const mi=nice(maxFt/5280);ft=mi*5280;txt=mi+(mi===1?' mile':' miles');}
+  const px=Math.round(ft/maxFt*110);
+  if(updateMode.px!==px)$('#sbarLine').style.width=px+'px';updateMode.px=px;
+  if(updateMode.txt!==txt){$('#sbarTxt').textContent=txt;updateMode.txt=txt;}
 }
 
 /* ---------- list and search ---------- */
@@ -666,6 +671,16 @@ function shareReport(r){const name=label(lakeInfo(r.lake)),when=new Date(refT()-
   openShare({url:shareLink(r.lake,r.id),title:name+' ice report on IceBuddy',
     text:`${fmt(r.inches)} in of ice reported on ${name} (${day}) on IceBuddy. Ice is never guaranteed safe.`,
     heading:'Share this report',signName:name,lead:`The link opens ${name} on this ${fmt(r.inches)} in report.`});}
+/* Private markup to friends: one link per lake (see supabase/migrations/20261213_markup_friend_links.sql). */
+async function sendPrivate(lakeId){
+  const name=label(lakeInfo(lakeId));
+  let {data,error}=await supabase.from('markup_shares').select('token').eq('lake_id',lakeId).maybeSingle();
+  if(!error&&!data)({data,error}=await supabase.from('markup_shares').insert({lake_id:lakeId}).select('token').single());
+  if(error||!data){toast('Couldn’t make a link right now'+(error?': '+error.message:'.'),4500);return;}
+  openShare({url:shareLink(lakeId)+'&mk='+data.token,title:'My markup on '+name,
+    text:`My private ice roads and markup on ${name}, on IceBuddy. Ice is never guaranteed safe.`,heading:'Send to friends',noSign:true,
+    lead:`Anyone with this link can see all your private markup on ${name}, including changes you make later. Only send it to people you trust. To turn the link off, open one of your private items and tap Stop sharing.`});
+}
 $('#shareApp').addEventListener('click',shareApp);
 initShare(toast);
 let adding=false;
@@ -1200,8 +1215,9 @@ safetyCheck();
 await mapLoaded;
 await loadGeoms(reported());
 syncStates();renderList();draw();
-// a notification or a shared link opens ?lake=<id>, and a shared report adds &r=<report id>
-const deepQ=new URLSearchParams(location.search),deep=deepQ.get('lake'),deepR=deepQ.get('r');
+// a notification or a shared link opens ?lake=<id>, a shared report adds &r=<report id>,
+// and a friend's private markup link adds &mk=<token>
+const deepQ=new URLSearchParams(location.search),deep=deepQ.get('lake'),deepR=deepQ.get('r'),deepMk=deepQ.get('mk');
 if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',location.pathname);
   await selectLake(deep,true);
   if(deepR&&/^[A-Za-z0-9-]{1,64}$/.test(deepR)){
@@ -1209,7 +1225,15 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
     if(r){const go=()=>{map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,
         offset:[0,innerHeight*(wide()?0.62:0.45)-innerHeight/2]});map.once('moveend',()=>{if(!wide())setSheet('min',false);showPop(r);});};
       map.isMoving()?map.once('moveend',go):go();}
-    else setTimeout(()=>toast('That report is older than 30 days or was removed, so it isn’t on the map now. Here are the latest reports for this lake.',6000),1600);}}
+    else setTimeout(()=>toast('That report is older than 30 days or was removed, so it isn’t on the map now. Here are the latest reports for this lake.',6000),1600);}
+  if(markup.validToken(deepMk)){
+    const got=await markup.addShare(deepMk);
+    if(!got)setTimeout(()=>toast('That private markup link was turned off, or there’s nothing on it yet.',6000),1600);
+    else{const go=()=>{map.fitBounds([[got.bbox[0],got.bbox[1]],[got.bbox[2],got.bbox[3]]],{padding:{top:80,bottom:wide()?80:innerHeight*0.3,left:wide()?390:40,right:wide()?80:40},maxZoom:14,duration:900});
+        map.once('moveend',()=>{if(map.getZoom()<10.5)map.easeTo({zoom:10.5,duration:500});if(!wide())setSheet('min',false);});};
+      map.isMoving()?map.once('moveend',go):go();
+      toast(got.mine?'This is your own private markup link. Friends who open it see what you see here.'
+        :`Showing ${got.n} private ${got.n===1?'item':'items'} ${got.by||'a friend'} sent you. It stays on your map on this device until they stop sharing or you remove it.`,7000);}}}
 setInterval(()=>{if(!document.hidden)refresh();},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 if('serviceWorker' in navigator&&import.meta.env.PROD)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});

@@ -123,11 +123,10 @@ button,input,select{font:inherit;color:inherit}
 
 /* Map chrome */
 #mode{position:absolute;z-index:4;top:max(16px,env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);padding:8px 14px;display:flex;align-items:center;gap:10px;font-size:13px;white-space:nowrap}
-#mode .steps{display:flex;gap:4px}
-#mode .steps i{width:22px;height:4px;border-radius:2px;background:var(--rule);display:block;transition:background .3s}
-#mode .steps i.on{background:var(--accent)}
+#mode .sbar{display:flex;align-items:flex-end;height:10px}
+#mode .sbar i{display:block;height:8px;border:2px solid var(--ink);border-top:0;border-radius:0 0 2px 2px}
 #mode b{font-weight:600}
-#mode .z{color:var(--ink-3);font-variant-numeric:tabular-nums}
+#mode #sbarTxt{font-variant-numeric:tabular-nums}
 #zoom{position:absolute;z-index:4;top:max(16px,env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;overflow:hidden}
 #zoom button{width:40px;height:40px;border:0;background:transparent;cursor:pointer;font-size:20px;line-height:1}
 #zoom button+button{border-top:1px solid var(--rule)}
@@ -151,8 +150,7 @@ button,input,select{font:inherit;color:inherit}
   #panel{height:52%}
   #legend p{display:none}
   #mode{left:max(16px,env(safe-area-inset-left,0px));transform:none}
-  #mode .z{display:none}
-  #mode:has(.hist:not([hidden])) #modeName{display:none}
+  #mode:has(.hist:not([hidden])) .sbar,#mode:has(.hist:not([hidden])) #sbarTxt{display:none}
   #toast{bottom:auto;top:120px}
   #zoom{display:flex}
   #zoom #zin,#zoom #zout{display:none}

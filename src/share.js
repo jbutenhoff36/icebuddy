@@ -39,6 +39,8 @@ export function openShare(what) {
   $('#shareMsg').textContent = '';
   $('#shareQr').innerHTML = qrSvg(what.url);
   $('#shareNative').hidden = !navigator.share;
+  // Private links (a friend's markup) never go on a printed sign.
+  $('#sharePrint').hidden = !!what.noSign;
   d.showModal();
 }
 

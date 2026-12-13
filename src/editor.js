@@ -724,6 +724,25 @@ export function ownerActions(m, box) {
   };
   row.append(del);
   box.append(row);
+  // Private markup: send a link to friends, and stop an earlier link.
+  if (m.visibility === 'private' && o.sendPrivate) {
+    const srow = el('div', 'mkacts');
+    const send = el('button', 'btn sm', 'Send to friends'); send.type = 'button';
+    send.title = 'Send a private link that shows your private markup on this lake';
+    send.onclick = () => o.sendPrivate(m.lake_id);
+    srow.append(send); box.append(srow);
+    supabase.from('markup_shares').select('token').eq('lake_id', m.lake_id).maybeSingle().then(({ data }) => {
+      if (!data || !srow.isConnected) return;
+      const stop = el('button', 'link', 'Stop sharing'); stop.type = 'button';
+      stop.title = 'Turn off the link you sent, so friends no longer see your private markup here';
+      stop.onclick = async () => {
+        const { error } = await supabase.from('markup_shares').delete().eq('token', data.token);
+        if (error) { o.toast('Couldn’t stop sharing: ' + error.message); return; }
+        stop.remove(); o.toast('Stopped. The link you sent no longer shows your private markup.', 4500);
+      };
+      srow.append(stop);
+    });
+  }
 }
 async function setStatus(m, status, reason) {
   const { error } = await supabase.from('markups').update({ status, closed_reason: reason }).eq('id', m.id);
