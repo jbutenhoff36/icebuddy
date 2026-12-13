@@ -4,3 +4,4 @@ dist/
 .DS_Store
 pipeline/dist/
 pipeline/__pycache__/
+pipeline/extra/
