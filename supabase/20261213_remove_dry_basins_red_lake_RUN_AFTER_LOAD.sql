@@ -1,4 +1,4 @@
--- 2026-12-13: remove 55 more dry DNR basins around Red Lake (fields, meadows, bog, forest on NAIP near-infrared;
+-- 2026-12-13: remove 60 more dry DNR basins around Red Lake (fields, meadows, bog, forest on NAIP near-infrared;
 -- see pipeline/regions/mn_not_water.json and pipeline/tools/water_check.py).
 -- Run AFTER the Load lakes workflow has loaded the new outlines. A row still referenced by a report or markup is kept.
 do $$
@@ -55,10 +55,15 @@ begin
   ('mn:u120528'),
   ('mn:u120745'),
   ('mn:u121028'),
+  ('mn:u129602'),
+  ('mn:u129622'),
   ('mn:u129626'),
+  ('mn:u129628'),
   ('mn:u129629'),
+  ('mn:u129773'),
   ('mn:u129823'),
   ('mn:u129825'),
+  ('mn:u129828'),
   ('mn:u29418')
   ) v(id) loop
     begin

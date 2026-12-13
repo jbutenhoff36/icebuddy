@@ -1,5 +1,5 @@
 {
- "_about": "DNR basins that hold no open water on current USGS NAIP imagery, checked by eye (2026-12-11, Red Lake area added 2026-12-13). All are unnamed, not in LakeFinder, drawn from 1970s USGS topo maps (delineat_1 = ORIG DLG) and not in LakeFinder: they are bogs, marshes, meadows or fields today. Found with tools/review_basins.py. Only remove a basin here after looking at the imagery; John wants extra water kept rather than any real water missed. The Red Lake area batch (2026-12-13) was found with tools/water_check.py (NAIP near-infrared), which also catches PWI and DNR 24k basins in plowed fields. Basins with no DNR lake number are listed by unique_id.",
+ "_about": "DNR basins that hold no open water on current USGS NAIP imagery, checked by eye (2026-12-11, Red Lake area added 2026-12-13). All are unnamed, not in LakeFinder, drawn from 1970s USGS topo maps (delineat_1 = ORIG DLG) and not in LakeFinder: they are bogs, marshes, meadows or fields today. Found with tools/review_basins.py. Only remove a basin here after looking at the imagery; John wants extra water kept rather than any real water missed. The Red Lake area batch (2026-12-13) was found with tools/water_check.py (NAIP near-infrared), which also catches PWI and DNR 24k basins in plowed fields. Basins with no DNR lake number are listed by unique_id. Five more east of Lower Red Lake (unique_ids 129602, 129622, 129628, 129773, 129828) were reported by John from the app on 2026-12-13: fields and woods on current imagery, though the NAIP near-infrared year there was flooded.",
  "lake_numbers": [
   "01033200",
   "03100200",
@@ -113,9 +113,14 @@
   "120528",
   "120745",
   "121028",
+  "129602",
+  "129622",
   "129626",
+  "129628",
   "129629",
+  "129773",
   "129823",
-  "129825"
+  "129825",
+  "129828"
  ]
 }
