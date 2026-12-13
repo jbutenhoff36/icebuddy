@@ -24,7 +24,7 @@ def say(*a):
 
 LIO = "https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_OPEN_DATA/LIO_Open01/MapServer"
 BBOX = "-95.4,48.0,-89.4,49.4"
-def query(layer, **kw):
+def query(layer, post=False, **kw):
     p = {"where": "1=1", "geometry": BBOX, "geometryType": "esriGeometryEnvelope", "inSR": 4326, "outSR": 4326,
          "spatialRel": "esriSpatialRelIntersects", "outFields": "*", "f": "json"}
     p.update({k: v for k, v in kw.items() if v is not None})
@@ -32,7 +32,8 @@ def query(layer, **kw):
     err = None
     for _ in range(5):
         try:
-            r = S.get(f"{LIO}/{layer}/query", params=p, timeout=300); r.raise_for_status()
+            r = (S.post(f"{LIO}/{layer}/query", data=p, timeout=300) if post
+                 else S.get(f"{LIO}/{layer}/query", params=p, timeout=300)); r.raise_for_status()
             try:
                 j = r.json()
             except ValueError:
@@ -77,8 +78,8 @@ try:
   ids = sorted(ids)
   say(f"- lines: {len(ids)}")
   feats = []
-  for i in range(0, len(ids), 400):
-      q = query(30, objectIds=",".join(map(str, ids[i:i + 400])), geometry=None, geometryType=None, spatialRel=None, inSR=None)
+  for i in range(0, len(ids), 250):
+      q = query(30, post=True, objectIds=",".join(map(str, ids[i:i + 250])), geometry=None, geometryType=None, spatialRel=None, inSR=None)
       feats += to_geojson(q)["features"]
   json.dump({"type": "FeatureCollection", "features": feats}, gzip.open(os.path.join(out, "ontario_bathy_lines.geojson.gz"), "wt"))
   if feats:
@@ -110,7 +111,7 @@ def superior():
   say("- MN clip min/max:", lo, hi)
   sign = -1   # elevation above low water datum in meters: the lake bed is negative (Superior's deepest is -405), land positive
   FT = list(range(10, 101, 10)) + list(range(150, 401, 50))
-  levels = [str(sign * ft * 0.3048) for ft in FT]
+  levels = [str(round(v, 4)) for v in sorted(sign * ft * 0.3048 for ft in FT)]
   subprocess.check_call(["gdal_contour", "-q", "-a", "elev", "-fl", *levels, "/tmp/sup_mn.tif", "/tmp/sup.geojson"])
   g = json.load(open("/tmp/sup.geojson"))
   for f in g["features"]:
