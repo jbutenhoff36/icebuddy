@@ -2,6 +2,11 @@
 """List DNR basins that may hold no open water today, with imagery contact sheets to check by eye.
 
     python tools/review_basins.py SOURCE dist/mn/lake_outlines.geojsonl --out review/
+    python tools/review_basins.py SOURCE OUTLINES --any-source --bbox -96.6 47.4 -94.0 48.9 --out review/
+
+With --any-source, suspects are every unnamed basin not in LakeFinder whatever it was drawn from
+(PWI wetland maps and DNR 24k polygons leave many drained basins in farm fields, e.g. around Red
+Lake); --named adds named ones too. --bbox limits the search to lon/lat bounds.
 
 Suspects are basins that are unnamed, still drawn from 1970s USGS topo maps (delineat_1 = ORIG DLG)
 and not in LakeFinder. For each one it samples USGS NAIP imagery inside the outline and keeps those
@@ -38,12 +43,18 @@ def dark_share(geom):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("source"); ap.add_argument("outlines"); ap.add_argument("--out", default="review")
+    ap.add_argument("--any-source", action="store_true"); ap.add_argument("--named", action="store_true")
+    ap.add_argument("--bbox", type=float, nargs=4, metavar=("W", "S", "E", "N"))
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    df = pyogrio.read_dataframe(a.source, read_geometry=False, columns=["dowlknum", "pw_basin_n", "delineat_1", "in_lakefin"])
+    df = pyogrio.read_dataframe(a.source, read_geometry=False, columns=["dowlknum", "unique_id", "pw_basin_n", "delineat_1", "in_lakefin"])
     un = df.pw_basin_n.fillna("Unnamed").str.startswith("Unnamed")
-    sus = set("mn:" + df[un & (df.delineat_1 == "ORIG DLG") & (df.in_lakefin != "Y")].dowlknum.dropna())
+    pick = (un | a.named) & (df.in_lakefin != "Y") & (a.any_source | (df.delineat_1 == "ORIG DLG"))
+    sus = set("mn:" + df[pick].dowlknum.dropna())
+    sus |= set("mn:u" + df[pick].unique_id.astype(str).str.replace(r"\.0$", "", regex=True).str.lstrip("0"))
     fs = [json.loads(l) for l in open(a.outlines)]
     g = gpd.GeoDataFrame.from_features(fs, crs=4326); g["id"] = [f["properties"]["id"] for f in fs]
+    if a.bbox:
+        g = g.cx[a.bbox[0]:a.bbox[2], a.bbox[1]:a.bbox[3]]
     g = g[g.id.isin(sus)].to_crs(26915)
     with cf.ThreadPoolExecutor(12) as ex:
         shares = list(ex.map(dark_share, g.geometry))
@@ -64,6 +75,7 @@ def main():
         for ax in axs: ax.set_axis_off()
         plt.tight_layout(); plt.savefig(os.path.join(a.out, f"sheet{p // 20}.png"), dpi=60); plt.close()
     short[["id", "name", "acres", "d75", "d90"]].to_csv(os.path.join(a.out, "dry_candidates.csv"), index=False)
+    g.drop(columns="geometry").to_csv(os.path.join(a.out, "all_suspects.csv"), index=False)
 
 if __name__ == "__main__":
     main()
