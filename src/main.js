@@ -643,7 +643,7 @@ function showPop(r){popFor=r;pop.replaceChildren();
   const badge={confirmed:`✓ Confirmed by ${r.c} ${r.c===1?'person':'people'}`,
     flagged:r.flag==='outlier'?'Unconfirmed: far from other recent reports here':'Unconfirmed: one of many reports posted quickly. If you know this is a real survey (a guide or resort, say), vouch for it.',
     disputed:`${r.d} ${r.d===1?'person says':'people say'} this doesn’t match`,
-    hidden:r.mod?'Hidden while we review reports about it. Only you can see it.':'Hidden: several people said this doesn’t match'}[t];
+    hidden:r.mod?(mine?'Hidden while we review reports about it. Only you can see it.':'Hidden from everyone while it’s reviewed. You see it because you’re an admin.'):'Hidden: several people said this doesn’t match'}[t];
   if(badge){const b=el('div','trust '+t,badge);if(t!=='confirmed'&&t!=='hidden')b.title='Counts for less in the lake average until someone confirms it.';pop.append(b);}
   if(!mine){const row=el('div','votes');
     const batch=t==='flagged'&&r.flag==='burst';
@@ -665,7 +665,27 @@ function showPop(r){popFor=r;pop.replaceChildren();
     const d=el('button','btn','Delete');d.type='button';d.setAttribute('aria-label','Delete my report');d.onclick=()=>deleteReading(r);pa.append(e,d);}
   else{const f=el('button','link flaglink','Report this');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pa.append(f);}
   pop.append(pa);
+  if(isAdmin&&!(user&&r.user===user.id))adminRemoveReading(r);
   pop.hidden=false;placePop();}
+/* Admins can remove anyone's report: a reason, then tap twice. The server keeps a copy and the reason. */
+function adminRemoveReading(r){
+  const link=el('button','link mkadmin','Admin: remove this report…');link.type='button';
+  link.onclick=()=>{link.remove();
+    const f=el('form','mkadminf');
+    const why=el('input');why.placeholder='Reason (kept in the log)';why.maxLength=200;why.setAttribute('aria-label','Reason for removing');
+    const go=el('button','btn sm dangerbtn','Remove for everyone');go.type='submit';go.disabled=true;
+    why.oninput=()=>{go.disabled=why.value.trim().length<3;};
+    f.append(el('p','sub',`This deletes ${r.by||'this user'}’s report${r.photo?' and its photo':''} for everyone.`),why,go);
+    f.onsubmit=async ev=>{ev.preventDefault();
+      if(go.dataset.sure!=='1'){go.dataset.sure='1';go.textContent='Tap again to remove';return;}
+      go.disabled=true;
+      const {data,error}=await supabase.rpc('admin_remove_reading',{rid:r.id,reason:why.value.trim()});
+      if(error){toast('Couldn’t remove it: '+error.message);go.disabled=false;return;}
+      if(data)supabase.storage.from('photos').remove([data]);
+      hidePop();await refresh();toast('Removed. A copy and your reason are kept in the log.');};
+    pop.append(f);why.focus();};
+  pop.append(link);
+}
 function hidePop(){popFor=null;pop.hidden=true;}
 
 /* ---------- sharing ---------- */
@@ -713,7 +733,7 @@ function openAuth(why){
   const d=$('#authDlg');
   $('#authOut').hidden=!!user;$('#authIn').hidden=!user;
   $('#authTitle').textContent=why||'Sign in to IceBuddy';
-  if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();resort.renderStatus();}
+  if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();resort.renderStatus();renderRole();}
   if(!d.open){$('#authMsg').textContent='';if(!user&&!authEmailSent)authStep(false);}
   if(!d.open)d.showModal();
   if(!user&&$('#codeForm').hidden)setTimeout(()=>$('#authEmail').focus(),50);
@@ -1076,6 +1096,7 @@ async function openMod(){
       row.querySelectorAll('button').forEach(x=>x.disabled=true);
       const {error}=await supabase.rpc('mod_act',{p_kind:f.kind,p_target:f.target,p_action:a});
       if(error){toast('Couldn’t do that: '+error.message);row.querySelectorAll('button').forEach(x=>x.disabled=false);return;}
+      if(a==='delete'&&f.kind==='reading'&&f.photo_path)supabase.storage.from('photos').remove([f.photo_path]);
       li.remove();if(!list.children.length)msg.textContent='Nothing is flagged right now.';
       toast({hide:'Hidden.',restore:'Restored.',delete:'Deleted.'}[a]);refresh();markup.reload();};return b;};
     if(f.lon!=null){const g=el('button','btn sm','Show on map');g.type='button';g.onclick=()=>{$('#modDlg').close();$('#authDlg').open&&$('#authDlg').close();map.flyTo({center:[f.lon,f.lat],zoom:15});};row.append(g);}
@@ -1085,6 +1106,39 @@ async function openMod(){
   }
 }
 $('#acctMod').addEventListener('click',openMod);
+
+/* ---------- admin vs standard users ---------- */
+async function renderRole(){
+  await loadAdmin();
+  $('#acctRole').textContent=isAdmin?'Account type: Admin':'Account type: Standard user';
+  if(isAdmin)renderAdmins();
+}
+async function renderAdmins(){
+  const ul=$('#adminsList'),msg=$('#adminsMsg');
+  const {data,error}=await supabase.rpc('admin_list');
+  ul.replaceChildren();
+  if(error){msg.textContent='Couldn’t load the admin list: '+error.message;return;}
+  for(const a of data){
+    const li=el('li');li.append(el('span',null,(a.display_name?a.display_name+' · ':'')+a.email+(a.me?' (you)':'')));
+    if(!a.me){const x=el('button','link','Make standard');x.type='button';
+      x.onclick=async()=>{
+        if(x.dataset.sure!=='1'){x.dataset.sure='1';x.textContent='Tap again to remove admin';return;}
+        x.disabled=true;const {error}=await supabase.rpc('admin_set',{p_email:a.email,make_admin:false});
+        if(error){msg.textContent=error.message;x.disabled=false;return;}
+        msg.textContent=a.email+' is a standard user now.';renderAdmins();};
+      li.append(x);}
+    ul.append(li);
+  }
+}
+$('#adminAdd').addEventListener('submit',async e=>{
+  e.preventDefault();const inp=$('#adminEmail'),msg=$('#adminsMsg'),email=inp.value.trim();
+  if(!email)return;
+  const b=e.target.querySelector('button');b.disabled=true;
+  const {error}=await supabase.rpc('admin_set',{p_email:email,make_admin:true});
+  b.disabled=false;
+  if(error){msg.textContent=error.message;return;}
+  inp.value='';msg.textContent=email+' is an admin now. They may need to reopen the app.';renderAdmins();
+});
 
 /* ---------- confirm / dispute ---------- */
 let myVotes=new Map();
