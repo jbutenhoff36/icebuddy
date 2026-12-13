@@ -141,14 +141,37 @@ const OFFLINE_KEY='icebuddy.offlineReports';let offlineToast=false;
 function saveOffline(data){try{localStorage.setItem(OFFLINE_KEY,JSON.stringify({at:Date.now(),data}));}catch(e){}}
 function offlineReports(){try{const o=JSON.parse(localStorage.getItem(OFFLINE_KEY)||'null');
   return o&&Date.now()-o.at<30*864e5&&Array.isArray(o.data)?o:null;}catch(e){return null;}}
-async function loadReports(){
+/* Refreshes are cheap: every 2 minutes the app asks only for reports changed since its last look (readings.updated_at,
+   supabase/migrations/20261213_scale_ready.sql) and merges them in. A full download happens on first load, when the
+   date range changes, after your own changes, and every 15 minutes (that also drops reports removed meanwhile).
+   Without this, every open phone downloaded every report in Minnesota every 2 minutes. */
+const FULL_EVERY=15*60e3,DELTA_OVERLAP=3*60e3;
+let rows=new Map(),lastFull=0,syncedTo=0,syncKey='',deltaOk=true;
+async function loadDelta(){
+  const COLS='id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes,hidden_at,edited_at,updated_at'+(videoCol?',video_url':'');
+  const {data,error}=await supabase.from('readings_history').select(COLS)
+    .gte('observed_at',new Date(range.from).toISOString()).gt('updated_at',new Date(syncedTo-DELTA_OVERLAP).toISOString())
+    .order('updated_at',{ascending:true}).range(0,999);
+  if(error||data.length===1000){if(error&&error.code==='42703')deltaOk=false;return false;}
+  for(const r of data){rows.set(r.id,r);syncedTo=Math.max(syncedTo,Date.parse(r.updated_at));}
+  for(const [id,r] of rows)if(Date.parse(r.observed_at)<range.from)rows.delete(id);
+  return true;
+}
+async function loadReports(opts={}){
   if(live())setRange(range.mode);
+  const key=range.mode+'|'+(live()?'':range.from+'-'+range.to);
+  if(opts.delta&&live()&&deltaOk&&key===syncKey&&syncedTo&&Date.now()-lastFull<FULL_EVERY&&await loadDelta()){
+    const data=[...rows.values()].sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at)).slice(0,5000);
+    if(range.mode==='now')saveOffline(data);
+    return useReports(data);
+  }
   const COLS='id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes,hidden_at';
   const ask=cols=>{let q=supabase.from('readings_history').select(cols).gte('observed_at',new Date(range.from).toISOString());
     // "Current" and "Last 7 days" run up to the present, so a report saved after the page loaded still shows.
     if(!live())q=q.lte('observed_at',new Date(range.to).toISOString());
     return q.order('observed_at',{ascending:false}).range(0,4999);};
-  let {data,error}=await ask(COLS+',edited_at,video_url');videoCol=!error;
+  let {data,error}=await ask(COLS+',edited_at,video_url,updated_at');videoCol=!error;
+  if(error&&error.code==='42703'){deltaOk=false;({data,error}=await ask(COLS+',edited_at,video_url'));videoCol=!error;}
   // edited_at and video_url arrive with supabase/migrations/20261212_edit_own_reports.sql and 20261212_video_links.sql.
   // Until they're applied, load without them and hide the video box so posting still works.
   if(error&&error.code==='42703')({data,error}=await ask(COLS+',edited_at'));
@@ -159,7 +182,12 @@ async function loadReports(){
     const saved=range.mode==='now'?offlineReports():null;
     if(saved){if(!offlineToast)toast(`No connection. Showing reports saved ${new Date(saved.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}.`,5000);offlineToast=true;data=saved.data;}
     else{toast('Could not load reports. Showing the map without them.');reports=[];return;}}
-  else{offlineToast=false;if(range.mode==='now')saveOffline(data);}
+  else{offlineToast=false;if(range.mode==='now')saveOffline(data);
+    rows=new Map(data.map(r=>[r.id,r]));lastFull=Date.now();syncKey=key;
+    syncedTo=data.reduce((m,r)=>r.updated_at?Math.max(m,Date.parse(r.updated_at)):m,0);}
+  useReports(data);
+}
+function useReports(data){
   if(data.length===5000)toast('That date range has a lot of reports, so only the newest 5,000 are shown. Pick a shorter range to see the rest.',5000);
   histRef=data.length?Math.max(...data.map(r=>Date.parse(r.observed_at))):Math.min(Date.now(),range.to);
   const ref=refT();
@@ -1302,9 +1330,9 @@ for(const id of ['#dFrom','#dTo'])$(id).addEventListener('change',async()=>{setR
   if(!reported().length)toast('No ice reports in those dates.');});
 
 /* ---------- start ---------- */
-async function refresh(){
+async function refresh(opts){
   for(const l of lakes.values())l.avg=null;
-  await loadReports();stats();
+  await loadReports(opts);stats();
   await loadGeoms(reported());
   syncStates();renderList();draw();
 }
@@ -1341,8 +1369,8 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
       map.isMoving()?map.once('moveend',go):go();
       toast(got.mine?'This is your own private markup link. Friends who open it see what you see here.'
         :`Showing ${got.n} private ${got.n===1?'item':'items'} ${got.by||'a friend'} sent you. It stays on your map on this device until they stop sharing or you remove it.`,7000);}}}
-setInterval(()=>{if(!document.hidden)refresh();},120000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+setInterval(()=>{if(!document.hidden)refresh({delta:true});},120000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh({delta:true});});
 if('serviceWorker' in navigator&&import.meta.env.PROD&&!native.isNative)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});
 
 // On phones the panel is a bottom sheet: keep the map credits line just above it.
