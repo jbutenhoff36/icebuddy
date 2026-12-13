@@ -514,7 +514,8 @@ export function checkActions(m, box, fake) {
     if (fake) { o.toast('This is demo markup, so nothing was sent.'); return false; }
     const { error } = await supabase.from('markup_checks')
       .upsert({ markup_id: m.id, kind, note: note || null, created_at: new Date().toISOString() }, { onConflict: 'markup_id,user_id' });
-    if (error) { o.toast('Couldn’t send that: ' + error.message); return false; }
+    // The 3-day vote rule and hourly limits come back as plain sentences; show those as they are.
+    if (error) { o.toast(error.code === 'P0001' || (error.code === '23514' && !/violates/i.test(error.message)) ? error.message : 'Couldn’t send that: ' + error.message, 5000); return false; }
     o.toast(kind === 'good' ? 'Thanks. It shows as checked today.' : 'Thanks. People will see there’s a problem.', 3500);
     markup.reload(); return true;
   };
