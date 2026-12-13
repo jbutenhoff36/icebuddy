@@ -8,9 +8,9 @@ const nm = join(root, 'node_modules');
 
 // Packages that end up in the browser bundle. Others in the tree are Node-only (ws, node-fetch) or types.
 const PKGS = ['maplibre-gl', 'pmtiles', 'fflate', '@supabase/supabase-js', '@supabase/auth-js', '@supabase/functions-js',
-  '@supabase/postgrest-js', '@supabase/realtime-js', '@supabase/storage-js'];
+  '@supabase/postgrest-js', '@supabase/realtime-js', '@supabase/storage-js', 'qrcode-generator'];
 // Packages whose npm tarball has no LICENSE file: the text is kept in scripts/licenses/.
-const LOCAL = { pmtiles: 'pmtiles.txt' };
+const LOCAL = { pmtiles: 'pmtiles.txt', 'qrcode-generator': 'qrcode-generator.txt' };
 
 function licenseText(dir, name) {
   if (LOCAL[name]) return readFileSync(join(root, 'scripts/licenses', LOCAL[name]), 'utf8');

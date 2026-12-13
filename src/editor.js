@@ -672,12 +672,14 @@ export function close() {
 }
 export const active = () => !!st;
 
-/* Floating button: shows whenever a lake is selected. */
+/* Pencil in the map buttons: always there (hidden while the markup tools are open). With no lake
+   selected, the tools pick the lake in the middle of the screen. */
 let fab;
 function syncButton() {
   if (!fab) return;
-  fab.hidden = !lake || !!st;
-  if (lake) fab.querySelector('span').textContent = 'Mark up ' + (lake.name ? lake.name : 'this lake');
+  fab.hidden = !!st;
+  const t = lake ? 'Mark up ' + (lake.name || 'this lake') : 'Mark up a lake';
+  fab.setAttribute('aria-label', t); fab.title = t;
 }
 export function setLake(l) { lake = l || null; syncButton(); }
 export function openForLake(l) { if (l) lake = l; open(); }
@@ -722,6 +724,25 @@ export function ownerActions(m, box) {
   };
   row.append(del);
   box.append(row);
+  // Private markup: send a link to friends, and stop an earlier link.
+  if (m.visibility === 'private' && o.sendPrivate) {
+    const srow = el('div', 'mkacts');
+    const send = el('button', 'btn sm', 'Send to friends'); send.type = 'button';
+    send.title = 'Send a private link that shows your private markup on this lake';
+    send.onclick = () => o.sendPrivate(m.lake_id);
+    srow.append(send); box.append(srow);
+    supabase.from('markup_shares').select('token').eq('lake_id', m.lake_id).maybeSingle().then(({ data }) => {
+      if (!data || !srow.isConnected) return;
+      const stop = el('button', 'link', 'Stop sharing'); stop.type = 'button';
+      stop.title = 'Turn off the link you sent, so friends no longer see your private markup here';
+      stop.onclick = async () => {
+        const { error } = await supabase.from('markup_shares').delete().eq('token', data.token);
+        if (error) { o.toast('Couldn’t stop sharing: ' + error.message); return; }
+        stop.remove(); o.toast('Stopped. The link you sent no longer shows your private markup.', 4500);
+      };
+      srow.append(stop);
+    });
+  }
 }
 async function setStatus(m, status, reason) {
   const { error } = await supabase.from('markups').update({ status, closed_reason: reason }).eq('id', m.id);

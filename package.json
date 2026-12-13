@@ -5,17 +5,35 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/app-update-manifest.mjs",
     "preview": "vite preview",
     "load-lakes": "node scripts/load-lakes.mjs",
-    "licenses": "node scripts/third-party-licenses.mjs"
+    "licenses": "node scripts/third-party-licenses.mjs",
+    "og-image": "node scripts/make-og-image.mjs",
+    "app:sync": "npm run build && cap sync",
+    "app:android": "npm run app:sync && cap open android",
+    "app:ios": "npm run app:sync && cap open ios"
   },
   "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/geolocation": "9.0.0",
+    "@capacitor/ios": "9.2.0",
+    "@capacitor/push-notifications": "9.0.2",
+    "@capacitor/splash-screen": "9.0.2",
+    "@capgo/capacitor-updater": "9.1.1",
     "@supabase/supabase-js": "2.45.4",
     "maplibre-gl": "4.7.1",
-    "pmtiles": "3.2.1"
+    "pmtiles": "3.2.1",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
+    "@capacitor/cli": "9.2.0",
     "vite": "5.4.11"
+  },
+  "icebuddyApp": {
+    "minNativeBuild": 1,
+    "site": "https://icebuddy.onrender.com/"
   }
 }

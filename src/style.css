@@ -55,6 +55,8 @@ button,input,select{font:inherit;color:inherit}
 #panel.collapsed #list{flex:none;overflow:visible;padding-top:0}
 #panel.collapsed #list .row[aria-selected="false"],#panel.collapsed #list>:not(.row){display:none}
 #panel.collapsed .p-head{border-bottom:0}
+/* Minimized: only the top bar, no lake info */
+#panel.min #list{display:none}
 .coll{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:0;background:transparent;padding:0;cursor:pointer;text-align:left}
 .coll svg{transition:transform .2s;color:var(--ink-3);flex:none}
 .coll[aria-expanded="false"] svg{transform:rotate(-90deg)}
@@ -121,11 +123,10 @@ button,input,select{font:inherit;color:inherit}
 
 /* Map chrome */
 #mode{position:absolute;z-index:4;top:max(16px,env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);padding:8px 14px;display:flex;align-items:center;gap:10px;font-size:13px;white-space:nowrap}
-#mode .steps{display:flex;gap:4px}
-#mode .steps i{width:22px;height:4px;border-radius:2px;background:var(--rule);display:block;transition:background .3s}
-#mode .steps i.on{background:var(--accent)}
+#mode .sbar{display:flex;align-items:flex-end;height:10px}
+#mode .sbar i{display:block;height:8px;border:2px solid var(--ink);border-top:0;border-radius:0 0 2px 2px}
 #mode b{font-weight:600}
-#mode .z{color:var(--ink-3);font-variant-numeric:tabular-nums}
+#mode #sbarTxt{font-variant-numeric:tabular-nums}
 #zoom{position:absolute;z-index:4;top:max(16px,env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;overflow:hidden}
 #zoom button{width:40px;height:40px;border:0;background:transparent;cursor:pointer;font-size:20px;line-height:1}
 #zoom button+button{border-top:1px solid var(--rule)}
@@ -149,8 +150,7 @@ button,input,select{font:inherit;color:inherit}
   #panel{height:52%}
   #legend p{display:none}
   #mode{left:max(16px,env(safe-area-inset-left,0px));transform:none}
-  #mode .z{display:none}
-  #mode:has(.hist:not([hidden])) #modeName{display:none}
+  #mode:has(.hist:not([hidden])) .sbar,#mode:has(.hist:not([hidden])) #sbarTxt{display:none}
   #toast{bottom:auto;top:120px}
   #zoom{display:flex}
   #zoom #zin,#zoom #zout{display:none}
@@ -299,12 +299,9 @@ body.adding #rp.peek{display:none}
 
 /* markup editor (step 2) */
 .mkbtn svg{flex:none}
-#edFab{position:absolute;z-index:4;right:max(16px,env(safe-area-inset-right,0px));top:calc(max(16px,env(safe-area-inset-top,0px)) + 210px);
-  height:40px;padding:0 14px 0 12px;border:0;border-radius:999px;display:flex;align-items:center;gap:7px;cursor:pointer;
-  background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:14px;box-shadow:var(--shadow);max-width:min(260px,calc(100vw - 32px))}
-#edFab[hidden]{display:none}
-#edFab svg{width:17px;height:17px;flex:none}
-#edFab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#zoom #edFab[hidden]{display:none}
+#zoom #dimBtn.on{background:var(--accent);color:var(--accent-ink)}
+#zoom .dim{font:700 13px/1 var(--display,inherit);letter-spacing:.02em}
 /* The markup toolbar sits across the top of the map so it's easy to find and reach. */
 #ed{position:absolute;z-index:6;left:50%;transform:translateX(-50%);top:max(16px,env(safe-area-inset-top,0px));
   width:min(680px,calc(100% - 150px));padding:10px 14px 12px;display:flex;flex-direction:column;gap:9px;max-height:75%;overflow:auto}
@@ -348,7 +345,6 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
 .mkclose input{flex:1 1 100%;min-width:0;height:30px;border-radius:8px;border:1px solid var(--rule);background:var(--panel);padding:0 8px;color:var(--ink);font-size:12px}
 .btn.danger{color:#b91c1c}
 @media (max-width:760px){
-  #edFab{top:calc(max(16px,env(safe-area-inset-top,0px)) + 132px)}
   #ed{left:0;right:0;transform:none;width:auto;top:0;border-radius:0 0 18px 18px;padding-top:calc(10px + env(safe-area-inset-top,0px));max-height:70%}
   body.editing #zoom{top:calc(var(--edh,0px) + 12px)}
   .ed-hint{font-size:12.5px}
@@ -402,3 +398,24 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
 .mkadmin{font-size:11px;color:var(--ink-3);align-self:flex-start;padding:4px 0 0}
 .mkadminf{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--rule);margin-top:6px;padding-top:8px}
 .mkadminf input{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--panel-solid);color:var(--ink)}
+
+/* Share dialog */
+.iconbtn{display:inline-flex;align-items:center;gap:5px}
+@media (max-width:640px){.iconbtn .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.iconbtn{padding-inline:9px}}
+/* Small phones with the list folded: Search becomes an icon too, so Share, Sign in and Search all fit. */
+@media (max-width:440px){#panel.collapsed .searchbtn .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}#panel.collapsed .searchbtn{padding-inline:9px}#panel.collapsed .p-head .brand{gap:6px}}
+@media (max-width:370px){#panel.collapsed .p-head .brand{gap:3px}}
+.sharerow{display:flex;gap:8px;margin-bottom:10px}
+.sharerow input{flex:1;min-width:0}
+#shareDlg .btns .btn svg{vertical-align:-3px;margin-right:6px}
+.shareqr{margin:12px 0 4px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.shareqr #shareQr{width:200px;height:200px;background:#fff;border-radius:10px;padding:0}
+.shareqr svg{width:100%;height:100%;display:block;border-radius:10px}
+.shareqr figcaption{font-size:12px;color:var(--ink-2);text-align:center;max-width:280px}
+#pop .popacts{display:flex;gap:14px;align-items:center;margin-top:6px;white-space:nowrap}
+/* Folded or minimized on a wide screen: icon-only Share and Search so the arrow stays inside the panel */
+@media (min-width:761px){#panel.collapsed .searchbtn .lbl,#panel.collapsed #shareApp .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}#panel.collapsed .searchbtn{padding-inline:9px}}
+/* Video link on a report: a box in the report sheet, a "Watch video" button in the pin popup. */
+.fl .hint{margin:0;font-size:12px}
+.fl .err{font-size:12px;font-weight:500}
+#pop .pvideo{display:inline-flex;align-items:center;gap:6px;margin-top:8px;text-decoration:none}

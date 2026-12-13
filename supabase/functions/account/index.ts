@@ -4,6 +4,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import webpush from "npm:web-push@3.6.7";
+import { isNative, sendNative } from "../_shared/native-push.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -40,9 +41,17 @@ Deno.serve(async (req) => {
     await vapid();
     const { data: subs } = await admin.from("push_subscriptions").select("endpoint,p256dh,auth").eq("user_id", user.id);
     if (!subs?.length) return json(200, { sent: 0, phones: 0 });
-    const payload = JSON.stringify({ title: "IceBuddy", body: "Test notification: your ice alerts will show up like this.", url: APP_URL, tag: "test" });
+    const note = { title: "IceBuddy", body: "Test notification: your ice alerts will show up like this.", url: APP_URL, tag: "test", ttl: 600 };
+    const payload = JSON.stringify(note);
     let sent = 0;
     for (const s of subs) {
+      // phones with the Android or iPhone app
+      if (isNative(s.endpoint)) {
+        const res = await sendNative(s.endpoint, note);
+        if (res === "sent") sent++;
+        else if (res === "gone") await admin.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
+        continue;
+      }
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 600 });
         sent++;
