@@ -335,7 +335,7 @@ function draw(){
   ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
   pinsOnScreen=[];
   // Lighten the blend where ice roads and other markup are on screen so they read through it.
-  const ba=blendAlpha(z)*(markup.onScreen()?0.5:1),pa=pinAlpha(z),vb=map.getBounds();
+  const ba=blendAlpha(z)*(markup.onScreen()?0.5:1)*depth.blendFactor(),pa=pinAlpha(z),vb=map.getBounds();
   const visible=reported().filter(l=>l.geom&&!(l.bbox[2]<vb.getWest()||l.bbox[0]>vb.getEast()||l.bbox[3]<vb.getSouth()||l.bbox[1]>vb.getNorth()));
   if(ba>0.01){
     for(const l of visible){
@@ -366,6 +366,8 @@ function draw(){
       ctx.restore();
     }
   }
+  // Depth chart lines on top of the ice colors, under thin spots and pins.
+  if(ba>0.01)depth.drawOver(ctx,new Set(visible.map(l=>l.id)));
   drawSpots(z);
   if(pa>0.01){
     const big=z>=12.2,r=big?11:7;

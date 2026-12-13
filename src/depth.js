@@ -86,3 +86,36 @@ export function init(m, options) {
   set(store.get('depth') === 'on', false);
   fetch(options.base + 'depth_lakes.json').then(r => r.ok ? r.json() : null).then(d => { charted = d; options.onCharted && options.onCharted(); }).catch(() => {});
 }
+
+/* The ice-color blend is a canvas over the map, so it hides the contour lines on lakes with reports.
+   main.js calls this after painting the blend: it redraws the visible contour lines of those lakes on
+   the canvas, on top of the colors. Labels stay in the map and read through the lighter blend. */
+export function drawOver(ctx, lakeIds) {
+  if (!on || !map || !lakeIds.size || !map.getLayer('depth-lines')) return;
+  const z = map.getZoom();
+  if (z < MINZ) return;
+  const fade = Math.min(1, (z - MINZ) / 0.5);
+  const k = Math.max(0, Math.min(1, (z - 11) / 4));
+  const width = major => major ? 0.9 + 0.9 * k : 0.5 + 0.5 * k;
+  const feats = map.queryRenderedFeatures({ layers: ['depth-lines'] });
+  if (!feats.length) return;
+  const c = colors();
+  ctx.save();
+  ctx.strokeStyle = c.line; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for (const major of [0, 1]) {
+    ctx.globalAlpha = fade * (major ? 0.75 : 0.45);
+    ctx.lineWidth = width(major);
+    ctx.beginPath();
+    for (const f of feats) {
+      const p = f.properties;
+      if ((p.major ? 1 : 0) !== major || !lakeIds.has(p.lake)) continue;
+      const g = f.geometry;
+      const lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+      for (const line of lines) line.forEach((pt, i) => { const s = map.project(pt); i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y); });
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+/* How much to lighten the ice-color blend so depth labels show through it. */
+export const blendFactor = () => (on && map && map.getZoom() >= MINZ ? 0.65 : 1);
