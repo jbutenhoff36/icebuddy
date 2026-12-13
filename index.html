@@ -178,7 +178,7 @@
         <form id="adminAdd" class="row2"><input id="adminEmail" type="email" placeholder="Email of an IceBuddy account" aria-label="Email of the person to make an admin" autocomplete="off"><button class="btn" type="submit">Make admin</button></form>
         <p class="msg" id="adminsMsg" role="status"></p>
       </div>
-      <div class="btns"><button class="btn" id="acctTips" type="button">Show quick tips</button><button class="btn" id="signOut">Sign out</button></div>
+      <div class="btns"><button class="btn" id="acctTips" type="button">Show tips again</button><button class="btn" id="signOut">Sign out</button></div>
       <details class="danger"><summary>Delete my account</summary>
         <p>This permanently deletes your account, every ice report and photo you've posted, and your alerts. It can't be undone.</p>
         <label class="fl"><span>Type <b>DELETE</b> to confirm</span><input id="delConfirm" autocomplete="off" autocapitalize="characters"></label>
@@ -244,14 +244,6 @@
     <p class="sub">Approve a request once you've checked the business is real (call the number or check the website). Approving puts "Official resort markup" and their business name on everything they've drawn.</p>
     <ul id="adminList" class="adminlist"></ul>
     <p class="msg" id="adminMsg" role="status"></p>
-  </dialog>
-
-  <dialog id="tipsDlg" class="glass dlg" aria-labelledby="tipsTitle">
-    <button class="x" data-close aria-label="Close tips">×</button>
-    <p class="tipstep" id="tipsStep"></p>
-    <h2 id="tipsTitle"></h2>
-    <p id="tipsBody"></p>
-    <div class="btns"><button class="btn primary" id="tipsNext" type="button">Next</button><button class="btn" id="tipsBack" type="button">Back</button><button class="link" id="tipsSkip" type="button">Skip tips</button></div>
   </dialog>
 
   <dialog id="nameDlg" class="glass dlg" aria-labelledby="nameTitle">

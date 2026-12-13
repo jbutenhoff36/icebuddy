@@ -10,6 +10,7 @@ import * as resort from './resort.js';
 import * as depth from './depth.js';
 import { openShare, initShare, shareLink } from './share.js';
 import * as native from './native.js';
+import * as tips from './tips.js';
 import './style.css';
 import './a11y.css';
 
@@ -326,7 +327,8 @@ map.on('load',()=>{
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
   markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id)});
   editor.init(map,supabase,{needUser,toast,sendPrivate,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
-    highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false)});
+    highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false),
+    onOpen:()=>tips.show('markup'),onClose:()=>tips.left('markup')});
   setSatellite(store.get('sat')==='on',false);
   depth.init(map,{base:BASE,before:'sel',toast,getSatellite:()=>satellite,onCharted:()=>{if(selected)renderList();}});
   syncStates();resize();draw();
@@ -547,6 +549,7 @@ async function selectLake(id,fly,props){
   map.setFilter('sel',['==',['get','id'],id||'']);
   if(fly){query='';$('#q').value='';}
   renderList();
+  if(!document.body.classList.contains('editing'))tips.show('lake');
   await loadGeom(l);
   if(fly&&l.bbox){map.fitBounds([[l.bbox[0],l.bbox[1]],[l.bbox[2],l.bbox[3]]],
     {padding:{top:70,bottom:wide()?70:innerHeight*0.48,left:wide()?390:30,right:wide()?60:30},maxZoom:12,duration:1400,essential:true});
@@ -555,7 +558,7 @@ async function selectLake(id,fly,props){
   if(!fly&&(sheet==='min'||(sheet==='card'&&!wide())))setSheet('open',false);
   const row=document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);row&&row.scrollIntoView({block:wide()?'nearest':'start',behavior:'smooth'});
 }
-function clearSel(){selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();}
+function clearSel(){tips.left('lake');selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();}
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim();renderList();},120);});
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const f=document.querySelector('.row');f&&selectLake(f.dataset.id,true);}});
 $('#sort').addEventListener('change',renderList);
@@ -661,11 +664,11 @@ function openForecast(l){
   fcLakeRef=l;$('#fcLake').textContent=label(l)+(l.county?' · '+l.county+' County':'');
   $('#fcStart').value=l.avg!=null?fmt(l.avg):4;
   fcTemps=PRESETS.normal.slice();markPreset('normal');buildDays();runForecast();$('#fc').hidden=false;$('#fcStart').focus();
-  loadNws(l);
+  loadNws(l);tips.show('calc');
   if(!wide())collapse(true,false);
 }
-$('#fcClose').addEventListener('click',()=>{$('#fc').hidden=true;});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#fc').hidden)$('#fc').hidden=true;});
+$('#fcClose').addEventListener('click',()=>{$('#fc').hidden=true;tips.left('calc');});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#fc').hidden){$('#fc').hidden=true;tips.left('calc');}});
 $('#fcStart').addEventListener('input',runForecast);
 document.querySelectorAll('#fcSnow button').forEach(b=>b.addEventListener('click',()=>{fcSnow=+b.dataset.v;
   document.querySelectorAll('#fcSnow button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));runForecast();}));
@@ -708,7 +711,7 @@ function showPop(r){popFor=r;pop.replaceChildren();
   else{const f=el('button','link flaglink','Report this');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pa.append(f);}
   pop.append(pa);
   if(isAdmin&&!(user&&r.user===user.id))adminRemoveReading(r);
-  pop.hidden=false;placePop();}
+  pop.hidden=false;placePop();if(!mine)tips.show('pin');}
 /* Admins can remove anyone's report: a reason, then tap twice. The server keeps a copy and the reason. */
 function adminRemoveReading(r){
   const link=el('button','link mkadmin','Admin: remove this report…');link.type='button';
@@ -728,7 +731,7 @@ function adminRemoveReading(r){
     pop.append(f);why.focus();};
   pop.append(link);
 }
-function hidePop(){popFor=null;pop.hidden=true;}
+function hidePop(){popFor=null;pop.hidden=true;tips.left('pin');}
 
 /* ---------- sharing ---------- */
 const APP_TEXT='Free ice-thickness reports for Minnesota lakes. See what people measured and add your own.';
@@ -854,29 +857,17 @@ $('#delBtn').addEventListener('click',async()=>{const b=$('#delBtn');b.disabled=
 $('#acctNameSave').addEventListener('click',async()=>{if(await saveName($('#acctName').value,$('#authMsg')))toast('Name saved.');});
 $('#nameSave').addEventListener('click',async()=>{if(await saveName($('#nameInput').value,$('#nameMsg')))$('#nameDlg').close();});
 $('#nameSkip').addEventListener('click',async()=>{await saveName('',null);$('#nameDlg').close();});
-// A new account sees the quick tips once, after picking a name; then whatever they were doing carries on.
-$('#nameDlg').addEventListener('close',()=>{const f=afterSignIn;afterSignIn=null;if(!store.get('tips'))openTips(f);else f&&f();});
+// After picking a name, whatever they were doing carries on.
+$('#nameDlg').addEventListener('close',()=>{const f=afterSignIn;afterSignIn=null;f&&f();});
 
-/* ---------- quick tips: once after a new account's first sign-in, and any time from Your account or Tips ---------- */
-const TIPS=[
-  ['Find your lake','Search by name at the top, or tap a lake on the map. Its card shows the average ice, the latest reports and the weather.'],
-  ['Read the colors','Each lake is colored by the ice people reported. Zoom in to see single reports as pins. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
-  ['Report ice','Open a lake and tap Report ice here. Enter the thickness, add snow, a note or a photo if you like, and use your GPS spot or pick the spot on the map.'],
-  ['Help others trust reports','Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. Use Report this for anything fake, rude or unsafe.'],
-  ['Mark up the lake','Tap Mark up lake to draw plowed roads, trails, pressure ridges and hazards so others can see them.'],
-  ['Get alerts','Tap Notify me on a lake to hear when someone reports there, or when the ice passes a thickness you pick. You can see these tips again under Your account.'],
-];
-let tipAt=0,tipsThen=null;
-function showTip(i){tipAt=i;const last=i===TIPS.length-1;
-  $('#tipsStep').textContent=`Quick tip ${i+1} of ${TIPS.length}`;$('#tipsTitle').textContent=TIPS[i][0];$('#tipsBody').textContent=TIPS[i][1];
-  $('#tipsNext').textContent=last?'Done':'Next';$('#tipsBack').hidden=i===0;$('#tipsSkip').hidden=last;}
-function openTips(then){tipsThen=then||null;showTip(0);$('#tipsDlg').showModal();$('#tipsNext').focus();}
-$('#tipsNext').addEventListener('click',()=>tipAt<TIPS.length-1?showTip(tipAt+1):$('#tipsDlg').close());
-$('#tipsBack').addEventListener('click',()=>showTip(Math.max(0,tipAt-1)));
-$('#tipsSkip').addEventListener('click',()=>$('#tipsDlg').close());
-$('#tipsDlg').addEventListener('close',()=>{store.set('tips','seen');const f=tipsThen;tipsThen=null;f&&f();});
-$('#acctTips').addEventListener('click',()=>{$('#authDlg').close();openTips();});
-$('#tipsLink').addEventListener('click',e=>{e.preventDefault();openTips();});
+/* ---------- quick tips: a few tips for each part of the app, the first time it opens (src/tips.js) ---------- */
+tips.init(()=>user?.id||null);
+// The part that's open now, newest first, for the Tips link.
+function tipPage(){if($('#alertDlg').open)return 'alerts';if(document.body.classList.contains('editing'))return 'markup';
+  if(!$('#rp').hidden)return 'report';if(!$('#fc').hidden)return 'calc';if(!$('#pop').hidden)return 'pin';return selected?'lake':'map';}
+$('#acctTips').addEventListener('click',()=>{tips.reset();$('#authDlg').close();toast('Tips will show again as you open each part of IceBuddy.',4500);tips.show(tipPage());});
+$('#tipsLink').addEventListener('click',e=>{e.preventDefault();const p=tipPage();tips.replay(p,p==='alerts'?$('#alertDlg'):null);});
+$('#alertDlg').addEventListener('close',()=>tips.left('alerts'));
 async function loadProfile(){
   if(!user){profile=null;return;}
   const {data}=await supabase.from('profiles').select('display_name,asked_name').eq('id',user.id).maybeSingle();
@@ -950,9 +941,10 @@ function openReport(l){
     $('#rpLake').textContent=rpLake?`On ${label(rpLake)}${rpLake.county?' · '+rpLake.county+' County':''}. Use your GPS spot or pick the spot on the map.`
       :'We’ll find the lake from your GPS spot or where you tap on the map.';
     $('#fc').hidden=true;$('#rp').hidden=false;if(!wide())collapse(true,false);
+    tips.show('report');
   });
 }
-function closeReport(){$('#rp').hidden=true;setAdding(false);endEdit();}
+function closeReport(){tips.left('report');$('#rp').hidden=true;setAdding(false);endEdit();}
 
 /* Editing your own report: the same sheet, filled in. The spot and time stay put (they're what others confirmed);
    to move a report, delete it and post it again. The database keeps the rules: only the poster can change it,
@@ -1271,6 +1263,7 @@ function openAlert(l){
     $('#alertMsg').textContent='';$('#alertNote').textContent=pushNote();
     if($('#authDlg').open)$('#authDlg').close();
     $('#alertDlg').showModal();if(!alertLake)setTimeout(()=>$('#alertLakeQ').focus(),50);
+    tips.show('alerts',$('#alertDlg'));
   });
 }
 $('#alertsBtn').addEventListener('click',()=>openAlert(null));
@@ -1369,6 +1362,9 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
       map.isMoving()?map.once('moveend',go):go();
       toast(got.mine?'This is your own private markup link. Friends who open it see what you see here.'
         :`Showing ${got.n} private ${got.n===1?'item':'items'} ${got.by||'a friend'} sent you. It stays on your map on this device until they stop sharing or you remove it.`,7000);}}}
+// First visit: the map's tips, once the safety note is out of the way. (A shared link that opens a lake shows that lake's tips instead.)
+{const mapTips=()=>{if(!selected)tips.show('map');};
+  if($('#safetyDlg').open)$('#safetyDlg').addEventListener('close',mapTips,{once:true});else mapTips();}
 setInterval(()=>{if(!document.hidden)refresh({delta:true});},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh({delta:true});});
 if('serviceWorker' in navigator&&import.meta.env.PROD&&!native.isNative)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});
