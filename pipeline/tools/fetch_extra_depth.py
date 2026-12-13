@@ -26,59 +26,88 @@ LIO = "https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_OPEN_DATA/
 BBOX = "-95.4,48.0,-89.4,49.4"
 def query(layer, **kw):
     p = {"where": "1=1", "geometry": BBOX, "geometryType": "esriGeometryEnvelope", "inSR": 4326, "outSR": 4326,
-         "spatialRel": "esriSpatialRelIntersects", "outFields": "*", "f": "geojson"}
+         "spatialRel": "esriSpatialRelIntersects", "outFields": "*", "f": "json"}
     p.update({k: v for k, v in kw.items() if v is not None})
     for k in [k for k, v in kw.items() if v is None]: p.pop(k, None)
     err = None
     for _ in range(5):
         try:
-            r = S.get(f"{LIO}/{layer}/query", params=p, timeout=300); r.raise_for_status(); return r.json()
+            r = S.get(f"{LIO}/{layer}/query", params=p, timeout=300); r.raise_for_status()
+            try:
+                j = r.json()
+            except ValueError:
+                raise RuntimeError(f"HTTP {r.status_code} {r.headers.get('content-type')}: {r.text[:300]!r}")
+            if "error" in j:
+                raise RuntimeError(str(j["error"])[:300])
+            return j
         except Exception as e:
-            err = e; time.sleep(10)
+            err = e; print("  retry:", e, flush=True); time.sleep(10)
     raise err
 
-say("## Ontario MNRF bathymetry")
-idx = query(31)
-json.dump(idx, gzip.open(os.path.join(out, "ontario_bathy_index.geojson.gz"), "wt"))
-say(f"- survey index polygons: {len(idx['features'])}")
-ids = sorted(query(30, returnIdsOnly="true", f="json")["objectIds"] or [])
-say(f"- lines: {len(ids)}")
-feats = []
-for i in range(0, len(ids), 400):
-    q = query(30, objectIds=",".join(map(str, ids[i:i + 400])), geometry=None, geometryType=None, spatialRel=None, inSR=None)
-    feats += q["features"]
-json.dump({"type": "FeatureCollection", "features": feats}, gzip.open(os.path.join(out, "ontario_bathy_lines.geojson.gz"), "wt"))
-if feats:
-    say("- fields:", sorted(feats[0]["properties"]))
-    d = sorted({f["properties"].get("DEPTH") for f in feats if f["properties"].get("DEPTH") is not None})
-    say(f"- DEPTH values ({len(d)}):", d[:40], "...", d[-10:])
-    say("- SURVEY_METHOD:", sorted({str(f["properties"].get("SURVEY_METHOD")) for f in feats}))
+def to_geojson(j):
+    fs = []
+    for f in j.get("features", []):
+        g = f.get("geometry") or {}
+        if "paths" in g:
+            geom = {"type": "MultiLineString", "coordinates": g["paths"]}
+        elif "rings" in g:
+            geom = {"type": "Polygon", "coordinates": g["rings"]}
+        else:
+            geom = None
+        fs.append({"type": "Feature", "properties": f.get("attributes", {}), "geometry": geom})
+    return {"type": "FeatureCollection", "features": fs}
 
-say("", "## NOAA NCEI Lake Superior")
-URL = "https://www.ngdc.noaa.gov/mgg/greatlakes/superior/data/geotiff/superior_lld.geotiff.tar.gz"
-tgz = "/tmp/superior.tar.gz"
-with S.get(URL, stream=True, timeout=600) as r:
-    r.raise_for_status()
-    with open(tgz, "wb") as f:
-        for c in r.iter_content(1 << 20): f.write(c)
-tarfile.open(tgz).extractall("/tmp/superior")
-tif = next(os.path.join(dp, f) for dp, _, fs in os.walk("/tmp/superior") for f in fs if f.lower().endswith((".tif", ".tiff")))
-info = json.loads(subprocess.check_output(["gdalinfo", "-json", "-stats", tif]))
-band = info["bands"][0]
-say("- grid:", os.path.basename(tif), info["size"], "min", band.get("minimum"), "max", band.get("maximum"), "nodata", band.get("noDataValue"))
-say("- units/metadata:", json.dumps(info.get("metadata", {}))[:400], band.get("unit"))
-# Minnesota's part of the lake (app outline bbox), with a margin.
-subprocess.check_call(["gdalwarp", "-q", "-overwrite", "-te", "-92.35", "46.65", "-89.40", "48.10", tif, "/tmp/sup_mn.tif"])
-st = json.loads(subprocess.check_output(["gdalinfo", "-json", "-stats", "/tmp/sup_mn.tif"]))["bands"][0]
-lo, hi = st["minimum"], st["maximum"]
-say("- MN clip min/max:", lo, hi)
-sign = -1 if abs(lo) > abs(hi) else 1          # depths stored as negative elevations, or positive depths
-FT = list(range(10, 101, 10)) + list(range(150, 401, 50))
-levels = [str(sign * ft * 0.3048) for ft in FT]
-subprocess.check_call(["gdal_contour", "-q", "-a", "elev", "-fl", *levels, "/tmp/sup_mn.tif", "/tmp/sup.geojson"])
-g = json.load(open("/tmp/sup.geojson"))
-for f in g["features"]:
-    f["properties"] = {"ft": int(round(abs(f["properties"]["elev"]) / 0.3048))}
-json.dump(g, gzip.open(os.path.join(out, "superior_contours.geojson.gz"), "wt"))
-say(f"- contour lines: {len(g['features'])} at {FT} ft (sign {sign}, grid assumed in meters below low water datum)")
+try:
+  say("## Ontario MNRF bathymetry")
+  idx = to_geojson(query(31))
+  json.dump(idx, gzip.open(os.path.join(out, "ontario_bathy_index.geojson.gz"), "wt"))
+  say(f"- survey index polygons: {len(idx['features'])}")
+  ids = sorted(query(30, returnIdsOnly="true", f="json")["objectIds"] or [])
+  say(f"- lines: {len(ids)}")
+  feats = []
+  for i in range(0, len(ids), 400):
+      q = query(30, objectIds=",".join(map(str, ids[i:i + 400])), geometry=None, geometryType=None, spatialRel=None, inSR=None)
+      feats += to_geojson(q)["features"]
+  json.dump({"type": "FeatureCollection", "features": feats}, gzip.open(os.path.join(out, "ontario_bathy_lines.geojson.gz"), "wt"))
+  if feats:
+      say("- fields:", sorted(feats[0]["properties"]))
+      d = sorted({f["properties"].get("DEPTH") for f in feats if f["properties"].get("DEPTH") is not None})
+      say(f"- DEPTH values ({len(d)}):", d[:40], "...", d[-10:])
+      say("- SURVEY_METHOD:", sorted({str(f["properties"].get("SURVEY_METHOD")) for f in feats}))
+except Exception as e:
+  say(f"- Ontario failed: {e!r}")
+
+def superior():
+  say("", "## NOAA NCEI Lake Superior")
+  URL = "https://www.ngdc.noaa.gov/mgg/greatlakes/superior/data/geotiff/superior_lld.geotiff.tar.gz"
+  tgz = "/tmp/superior.tar.gz"
+  with S.get(URL, stream=True, timeout=600) as r:
+      r.raise_for_status()
+      with open(tgz, "wb") as f:
+          for c in r.iter_content(1 << 20): f.write(c)
+  tarfile.open(tgz).extractall("/tmp/superior")
+  tif = next(os.path.join(dp, f) for dp, _, fs in os.walk("/tmp/superior") for f in fs if f.lower().endswith((".tif", ".tiff")))
+  info = json.loads(subprocess.check_output(["gdalinfo", "-json", "-stats", tif]))
+  band = info["bands"][0]
+  say("- grid:", os.path.basename(tif), info["size"], "min", band.get("minimum"), "max", band.get("maximum"), "nodata", band.get("noDataValue"))
+  say("- units/metadata:", json.dumps(info.get("metadata", {}))[:400], band.get("unit"))
+  # Minnesota's part of the lake (app outline bbox), with a margin.
+  subprocess.check_call(["gdalwarp", "-q", "-overwrite", "-te", "-92.35", "46.65", "-89.40", "48.10", tif, "/tmp/sup_mn.tif"])
+  st = json.loads(subprocess.check_output(["gdalinfo", "-json", "-stats", "/tmp/sup_mn.tif"]))["bands"][0]
+  lo, hi = st["minimum"], st["maximum"]
+  say("- MN clip min/max:", lo, hi)
+  sign = -1 if abs(lo) > abs(hi) else 1          # depths stored as negative elevations, or positive depths
+  FT = list(range(10, 101, 10)) + list(range(150, 401, 50))
+  levels = [str(sign * ft * 0.3048) for ft in FT]
+  subprocess.check_call(["gdal_contour", "-q", "-a", "elev", "-fl", *levels, "/tmp/sup_mn.tif", "/tmp/sup.geojson"])
+  g = json.load(open("/tmp/sup.geojson"))
+  for f in g["features"]:
+      f["properties"] = {"ft": int(round(abs(f["properties"]["elev"]) / 0.3048))}
+  json.dump(g, gzip.open(os.path.join(out, "superior_contours.geojson.gz"), "wt"))
+  say(f"- contour lines: {len(g['features'])} at {FT} ft (sign {sign}, grid assumed in meters below low water datum)")
+
+try:
+  superior()
+except Exception as e:
+  say(f"- Superior failed: {e!r}")
 open(os.path.join(out, "fetch_report.md"), "w").write("\n".join(report) + "\n")
