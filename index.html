@@ -137,7 +137,7 @@
     </div>
     <div id="authIn" hidden>
       <h2>Your account</h2>
-      <p>Signed in as <b id="authWho"></b>.</p>
+      <p>Signed in as <b id="authWho"></b>. <span class="sub" id="acctRole"></span></p>
       <label class="fl">Public name on your reports<span class="row2"><input id="acctName" maxlength="40" placeholder="Not shown (anonymous)"><button class="btn" id="acctNameSave">Save</button></span></label>
       <h3>Your alerts</h3>
       <ul id="acctAlerts" class="alist"></ul>
@@ -150,6 +150,11 @@
         <h3>Admin</h3>
         <p class="sub" id="adminSum">Official badge requests from resorts.</p>
         <div class="btns"><button class="btn primary" id="adminOpen" type="button">Review resort requests</button><button class="btn" id="acctMod" type="button">Review flagged posts</button></div>
+        <p class="sub">As an admin you can remove anyone’s ice report or markup: tap it on the map, then “Admin: remove…”.</p>
+        <h3>Admins</h3>
+        <ul id="adminsList" class="alist"></ul>
+        <form id="adminAdd" class="row2"><input id="adminEmail" type="email" placeholder="Email of an IceBuddy account" aria-label="Email of the person to make an admin" autocomplete="off"><button class="btn" type="submit">Make admin</button></form>
+        <p class="msg" id="adminsMsg" role="status"></p>
       </div>
       <div class="btns"><button class="btn" id="signOut">Sign out</button></div>
       <details class="danger"><summary>Delete my account</summary>
