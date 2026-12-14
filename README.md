@@ -49,6 +49,24 @@ c4bbf4b8e45a48afba2d73f24089c187, about 1.2 GB because it includes a depth raste
 `contours.pmtiles` and `depth_lakes.json` into `public/data/mn/`. Depth contours: Minnesota DNR, under the DNR General
 Data and Software License (credit required, reference only, not for navigation).
 
+### More depth lines (border lakes and Lake Superior)
+
+```
+python pipeline/tools/fetch_extra_depth.py pipeline/extra        # needs GDAL command-line tools
+python pipeline/build_extra_contours.py --contours public/data/mn/contours.pmtiles \
+  --depth-lakes public/data/mn/depth_lakes.json --outlines data/mn/lake_outlines.geojsonl.gz \
+  --superior pipeline/extra/superior_contours.geojson.gz --ontario pipeline/extra/ontario_bathy_lines.geojson.gz \
+  --out pipeline/dist/mn
+```
+
+Run it after `build_contours.py` and copy both outputs into `public/data/mn/`. It adds Ontario MNRF bathymetry lines
+(Open Government Licence – Ontario) on the Canadian side of border lakes, and Lake Superior lines contoured from the
+NOAA NCEI Great Lakes bathymetry grid. `pipeline/extra/` is not kept in the repo (the Ontario download is about 50 MB).
+
+What is still missing: the main part of Rainy Lake (the DNR charted only Black Bay), Lake of the Woods, Red Lake and
+about 12,700 smaller lakes have no free digital chart. Canadian Hydrographic Service NONNA data may cover Lake of the
+Woods and Rainy Lake, but it needs an account and has its own licence.
+
 ## The app
 
 A plain JavaScript web app built with Vite. It uses MapLibre GL for the map, PMTiles for lakes and Supabase for sign-in and readings, and it can be installed to a phone's home screen as a PWA.

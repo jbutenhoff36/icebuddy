@@ -1,4 +1,4 @@
-/* Lake depth charts: Minnesota DNR contour lines, off until the person turns them on.
+/* Lake depth charts: Minnesota DNR contour lines (plus Ontario MNR and NOAA lines on border lakes and Lake Superior), off until the person turns them on.
    Tiles come from data/mn/contours.pmtiles (built by pipeline/build_contours.py) and only load
    while the layer is on and the map is zoomed in to a lake. */
 import './depth.css';
@@ -13,7 +13,7 @@ const store = {
 let map, opts = {}, on = false, charted = null, btn;
 const MINZ = 9;      // charts appear from here; until ALLZ only the 10, 20, 30 ft lines, so big lakes read at a glance
 const ALLZ = 10.5;
-const SAFETY = 'Depth charts show old DNR surveys of water depth, not ice. Not for navigation.';
+const SAFETY = 'Depth charts show old government surveys of water depth, not ice. Not for navigation.';
 
 function colors() {
   const sat = opts.getSatellite ? opts.getSatellite() : false;
@@ -23,7 +23,7 @@ function colors() {
 function addLayers(before) {
   const c = colors();
   map.addSource('depth', { type: 'vector', url: 'pmtiles://' + new URL(opts.base + 'contours.pmtiles', location.href).href,
-    attribution: 'Depth contours: Minnesota DNR' });
+    attribution: 'Depth contours: Minnesota DNR, Ontario MNR, NOAA NCEI' });
   const vis = on ? 'visible' : 'none';
   map.addLayer({ id: 'depth-lines', type: 'line', source: 'depth', 'source-layer': 'contours', minzoom: MINZ,
     filter: ['any', ['==', ['get', 'major'], 1], ['>=', ['zoom'], ALLZ]],
@@ -46,7 +46,7 @@ function credit(show) {
   const a = document.getElementById('attr');
   if (!a) return;
   let s = a.querySelector('.depthcredit');
-  if (show && !s) { s = document.createElement('span'); s.className = 'depthcredit'; s.textContent = 'Depth: MN DNR, reference only · '; a.prepend(s); }
+  if (show && !s) { s = document.createElement('span'); s.className = 'depthcredit'; s.textContent = 'Depth: MN DNR, Ontario, NOAA; reference only · '; a.prepend(s); }
   if (!show && s) s.remove();
 }
 
@@ -73,7 +73,8 @@ export function restyle() {
   map.setPaintProperty('depth-labels', 'text-halo-color', c.halo);
 }
 
-/* For the lake panel: the year the DNR surveyed this lake, true if charted but undated, or null. */
+/* For the lake panel: the year the DNR surveyed this lake, true if charted but undated, a short source
+   description for other charts ("NOAA lake-bottom data"), or null. */
 export function chartFor(id) {
   if (!charted) return undefined;          // list not loaded yet
   if (!(id in charted)) return null;

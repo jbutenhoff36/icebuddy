@@ -506,10 +506,10 @@ function lakeRow(l,detail){
     const a=el('a',null,'DNR ice safety');a.href='https://www.dnr.state.mn.us/safety/ice/index.html';a.target='_blank';a.rel='noopener';
     a.addEventListener('click',ev=>ev.stopPropagation());w.append(a);
     const ch=depth.chartFor(l.id);
-    if(ch){const p=el('p','depthline',ch===true?'Depth chart from a DNR lake survey. It shows water depth, not ice. ':`Depth chart from a ${ch} DNR lake survey. It shows water depth, not ice. `);
+    if(ch){const p=el('p','depthline',ch===true?'Depth chart from a DNR lake survey. It shows water depth, not ice. ':typeof ch==='string'?`Depth chart from ${ch}. It shows water depth, not ice. `:`Depth chart from a ${ch} DNR lake survey. It shows water depth, not ice. `);
       const t=el('button','link',depth.isOn()?'Hide depth charts':'Show depth chart');t.type='button';
       t.addEventListener('click',ev=>{ev.stopPropagation();depth.set(!depth.isOn());renderList();});p.append(t);d.append(p);}
-    else if(ch===null&&depth.isOn())d.append(el('p','depthline','No free depth chart is available for this lake; the DNR has not mapped it.'));
+    else if(ch===null&&depth.isOn())d.append(el('p','depthline','No free depth chart is available for this lake yet.'));
     d.append(w);
     li.append(d);
   }
