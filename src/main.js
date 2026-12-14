@@ -575,10 +575,55 @@ function setSheet(st,save=true){
   b.setAttribute('aria-expanded',String(st!=='min'));
   b.setAttribute('aria-label',st==='min'?'Show lake info':'Minimize lake info');b.title=b.getAttribute('aria-label');
   b.style.transform=st==='min'?'rotate(180deg)':'';
+  syncGrab();
   if(save)store.set('list',st==='min'?'closed':'open');}
 const collapse=(c,save=true)=>setSheet(c?(sheet==='min'?'min':'card'):'open',save);
 $('#sheetBtn').addEventListener('click',()=>setSheet(sheet==='min'?(sheetBefore==='card'&&selected?'card':'open'):'min'));
 $('#searchBtn').addEventListener('click',()=>{collapse(false);const q=$('#q');q.focus();q.select();});
+/* On phones the open list has two heights: about half the screen, or tall (about three quarters) to see
+   several lakes at once. Drag the grab bar or the panel's top up or down, or tap the bar, to switch.
+   Dragging down past half folds the list away. The height you pick is remembered per device. */
+let tall=store.get('listSize')==='tall',grabDrag=null,grabMoved=false;
+function syncGrab(){const g=$('#sheetGrab');if(!g)return;$('#panel').classList.toggle('tall',tall);
+  const l=sheet!=='open'?'Show lake list':tall?'Show fewer lakes':'Show more lakes';g.setAttribute('aria-label',l);}
+function setTall(t,save=true){tall=t;if(save)store.set('listSize',t?'tall':'half');syncGrab();}
+const listDown=()=>setSheet(selected?'card':'min');
+function sheetStep(up){
+  if(up){if(sheet!=='open')setSheet('open');else setTall(true);}
+  else if(sheet==='open'){if(tall)setTall(false);else listDown();}}
+$('#sheetGrab').addEventListener('click',()=>{if(grabMoved){grabMoved=false;return;}
+  if(sheet!=='open')setSheet('open');else setTall(!tall);});
+$('#sheetGrab').addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();sheetStep(e.key==='ArrowUp');}});
+{const pn=$('#panel');
+  const start=e=>{if(wide()||document.body.classList.contains('editing')||(e.pointerType==='mouse'&&e.button!==0))return;
+    if(e.target.closest('input,select,textarea,a,label,button:not(#sheetGrab)'))return;
+    grabMoved=false;grabDrag={id:e.pointerId,y0:e.clientY,h0:pn.offsetHeight,y:e.clientY,t:e.timeStamp,v:0,el:e.currentTarget,on:false};};
+  const move=e=>{const d=grabDrag;if(!d||e.pointerId!==d.id)return;
+    if(!d.on){if(Math.abs(e.clientY-d.y0)<6)return;
+      d.on=true;grabMoved=true;try{d.el.setPointerCapture(d.id);}catch(_){}
+      // Folded and pulled down: just fold it the rest of the way on release.
+      if(sheet!=='open'&&e.clientY>d.y0){d.fold=true;return;}
+      pn.classList.add('dragging');if(sheet!=='open')setSheet('open',false);}
+    if(d.fold)return;
+    const H=pn.parentElement.clientHeight||innerHeight,top=Math.min(H*0.76,H-100);
+    pn.style.height=Math.max(80,Math.min(top,d.h0+d.y0-e.clientY))+'px';
+    const dt=e.timeStamp-d.t;if(dt>0){d.v=(d.y-e.clientY)/dt;d.y=e.clientY;d.t=e.timeStamp;}};
+  const end=e=>{const d=grabDrag;if(!d||e.pointerId!==d.id)return;grabDrag=null;
+    if(!d.on)return;
+    if(d.fold){if(sheet!=='min'&&e.type!=='pointercancel')setSheet('min');setTimeout(()=>{grabMoved=false;},250);return;}
+    const H=pn.parentElement.clientHeight||innerHeight,h=pn.offsetHeight,half=H*0.52,hi=Math.min(H*0.76,H-100);
+    // A quick flick moves one step; otherwise snap to the nearest height, or fold away well below half.
+    let to=d.v>0.5?(h>half?'tall':'half'):d.v<-0.5?(h<half?'down':'half'):h<half*0.7?'down':Math.abs(h-half)<Math.abs(h-hi)?'half':'tall';
+    if(e.type==='pointercancel')to=tall?'tall':'half';
+    pn.style.height=`${h}px`;void pn.offsetHeight;pn.classList.remove('dragging');
+    if(to==='down')listDown();else{setSheet('open');setTall(to==='tall');}
+    pn.style.height='';
+    // The click that follows a drag on the bar is not a tap.
+    setTimeout(()=>{grabMoved=false;},250);};
+  for(const el of [$('#sheetGrab'),pn.querySelector('.p-head')]){
+    el.addEventListener('pointerdown',start);el.addEventListener('pointermove',move);
+    el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);}}
+syncGrab();
 function section(btn,box,key,openByDefault=true){
   const set=(open,save=true)=>{box.classList.toggle('closed',!open);btn.setAttribute('aria-expanded',String(open));if(save)store.set(key,open?'open':'closed');};
   btn.addEventListener('click',()=>set(box.classList.contains('closed')));
