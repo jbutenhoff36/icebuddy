@@ -11,7 +11,8 @@
       "autoUpdate": false,
       "statsUrl": "",
       "appReadyTimeout": 15000,
-      "resetWhenUpdate": true
+      "resetWhenUpdate": true,
+      "builtinMinimum": false
     },
     "PushNotifications": {
       "presentationOptions": [

@@ -19,11 +19,14 @@ export const SITE = 'https://icebuddy.onrender.com/';
 // app, compare it with the live site's app-update.json and download only the files that changed. The new
 // version starts the next time the app is closed or put in the background, never in the middle of use.
 // A version that fails to start rolls back by itself (notifyAppReady below).
-async function checkForUpdate(Updater, App) {
+async function checkForUpdate(Updater, App, Http) {
   try {
     const [here, live, info] = await Promise.all([
       fetch('app-version.json', { cache: 'no-store' }).then(r => r.json()).catch(() => ({})),
-      fetch(SITE + 'app-update.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)),
+      // The phone's own HTTP, not the page's fetch: the app's pages run on a local address, and a browser fetch
+      // from there to the website would need cross-site permission headers that the website doesn't send.
+      Http.get({ url: SITE + 'app-update.json', headers: { 'Cache-Control': 'no-cache' } }).then(r =>
+        r.status === 200 ? (typeof r.data === 'string' ? JSON.parse(r.data) : r.data) : null),
       App.getInfo(),
     ]);
     if (!live?.version || !Array.isArray(live.files) || live.version === here.version) return;
@@ -100,9 +103,9 @@ function openLink(url) {
 /* ---------- start ---------- */
 export async function start() {
   if (!isNative) return;
-  const [{ CapacitorUpdater }, { App }, { Geolocation }, { SplashScreen }, { PushNotifications }] = await Promise.all([
+  const [{ CapacitorUpdater }, { App }, { Geolocation }, { SplashScreen }, { PushNotifications }, { CapacitorHttp }] = await Promise.all([
     import('@capgo/capacitor-updater'), import('@capacitor/app'), import('@capacitor/geolocation'),
-    import('@capacitor/splash-screen'), import('@capacitor/push-notifications'),
+    import('@capacitor/splash-screen'), import('@capacitor/push-notifications'), import('@capacitor/core'),
   ]);
   // Tell the updater this version started fine, before anything that could fail or wait on the network.
   CapacitorUpdater.notifyAppReady().catch(() => {});
@@ -114,8 +117,8 @@ export async function start() {
   });
   // An https://icebuddy.onrender.com/?lake=... link opened on a phone with the app (once app links are set up).
   App.addListener('appUrlOpen', e => e?.url && openLink(e.url));
-  checkForUpdate(CapacitorUpdater, App);
-  App.addListener('resume', () => checkForUpdate(CapacitorUpdater, App));
+  checkForUpdate(CapacitorUpdater, App, CapacitorHttp);
+  App.addListener('resume', () => checkForUpdate(CapacitorUpdater, App, CapacitorHttp));
 }
 
 /* ---------- "Notify me" on the apps ---------- */
