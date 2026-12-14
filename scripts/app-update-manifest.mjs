@@ -34,8 +34,9 @@ const files = walk(dist)
   .sort()
   .map(rel => ({ file_name: rel, file_hash: sha(readFileSync(join(dist, rel))), download_url: url(rel) }));
 
-// The version is a fingerprint of every file, so an unchanged build keeps the same version.
-const version = sha(files.map(f => f.file_name + ' ' + f.file_hash).join('\n')).slice(0, 12);
+// The version is a fingerprint of every file, so an unchanged build keeps the same version. It starts with "web-" so
+// the updater never reads it as a store version number (a fingerprint like "0a1b..." would look lower than 1.0).
+const version = 'web-' + sha(files.map(f => f.file_name + ' ' + f.file_hash).join('\n')).slice(0, 12);
 const versionJson = JSON.stringify({ version, minNativeBuild }) + '\n';
 writeFileSync(join(dist, 'app-version.json'), versionJson);
 files.push({ file_name: 'app-version.json', file_hash: sha(versionJson), download_url: url('app-version.json') });
