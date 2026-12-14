@@ -657,6 +657,7 @@ function open(existing, suggest = false) {
       }
     }
     render(); syncButton();
+    o.onOpen?.();
   });
 }
 export function close() {
@@ -670,6 +671,7 @@ export function close() {
   o.setSatellite(prevSat, false);
   document.body.classList.remove('editing');
   syncButton();
+  o.onClose?.();
 }
 export const active = () => !!st;
 

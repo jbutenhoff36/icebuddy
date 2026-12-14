@@ -222,10 +222,16 @@ body.adding #rp.peek{display:none}
 .dlg .x{position:absolute;right:8px;top:8px;border:0;background:transparent;cursor:pointer;color:var(--ink-3);font-size:18px;width:32px;height:32px;border-radius:8px}
 .dlg .msg{font-size:13px;margin:8px 0}
 .dlg .btns{margin-top:8px}
-#tipsDlg .tipstep{font-size:12px;color:var(--ink-3);margin:0 0 4px}
-#tipsDlg #tipsBody{min-height:4.4em}
-#tipsDlg .btns{align-items:center}
-#tipsDlg #tipsSkip{margin-left:auto}
+/* Quick tips card (src/tips.js): under the scale bar, clear of the panel and the map buttons. Inside a dialog it sits at the top. */
+#pageTip{position:absolute;z-index:10;top:calc(max(16px,env(safe-area-inset-top,0px)) + 48px);left:calc(50% + 178px);transform:translateX(-50%);width:min(340px,calc(100% - 420px));padding:12px 14px 10px}
+#pageTip.inline{position:relative;top:auto;left:auto;transform:none;width:auto;margin:0 34px 14px 0;box-shadow:none}
+#pageTip h3{margin:0 0 4px;font-family:var(--display);font-size:16px}
+#pageTip p{margin:0;color:var(--ink-2);font-size:13px;line-height:1.45}
+#pageTip .tipstep{font-size:12px;color:var(--ink-3);margin:0 0 2px}
+#pageTip .btns{margin-top:10px;align-items:center}
+#pageTip #pageTipOff{margin-left:auto;font-size:12px}
+#pageTip .x{position:absolute;right:4px;top:4px;border:0;background:transparent;cursor:pointer;color:var(--ink-3);font-size:18px;width:32px;height:32px;border-radius:8px}
+@media (max-width:760px){#pageTip:not(.inline){left:50%;width:calc(100% - 96px);max-width:360px}}
 .lakepick{position:relative;display:block}
 .hits{position:absolute;left:0;right:0;top:44px;z-index:2;list-style:none;margin:0;padding:4px;background:var(--panel-solid);border:1px solid var(--rule);border-radius:9px;box-shadow:var(--shadow);max-height:240px;overflow:auto}
 .hits li{padding:8px 10px;border-radius:6px;cursor:pointer;font-size:14px;color:var(--ink)}
