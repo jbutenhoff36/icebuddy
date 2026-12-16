@@ -1166,8 +1166,8 @@ $('#safetyOk').addEventListener('click',()=>{try{localStorage.setItem(SAFETY_KEY
 $('#safetyDlg').addEventListener('cancel',e=>e.preventDefault());
 
 const REASONS={
-  reading:[['wrong','Wrong or made up'],['dangerous','Could put someone in danger'],['photo','Bad photo or video'],['offensive','Offensive note'],['spam','Spam or an ad'],['other','Something else']],
-  markup:[['wrong','Wrong or out of date'],['dangerous','Could put someone in danger'],['offensive','Offensive'],['spam','Spam or an ad'],['private','Private property or personal info'],['other','Something else']],
+  reading:[['wrong','Wrong or made up'],['dangerous','Could put someone in danger'],['photo','Bad photo or video'],['offensive','Offensive note'],['spam','Spam or an ad'],['copyright','Someone else’s photo, video or content'],['other','Something else']],
+  markup:[['wrong','Wrong or out of date'],['dangerous','Could put someone in danger'],['offensive','Offensive'],['spam','Spam or an ad'],['private','Private property or personal info'],['copyright','Someone else’s photo, video or content'],['other','Something else']],
   name:[['offensive','Offensive name'],['private','Personal info'],['spam','Spam or an ad']]};
 let flagFor=null;
 function openFlag(kind,target,nameOf){
@@ -1220,7 +1220,49 @@ async function openMod(){
     if(f.lon!=null){const g=el('button','btn sm','Show on map');g.type='button';g.onclick=()=>{$('#modDlg').close();$('#authDlg').open&&$('#authDlg').close();map.flyTo({center:[f.lon,f.lat],zoom:15});};row.append(g);}
     row.append(act('Hide','hide'),act('Restore','restore'));
     if(f.kind!=='name')row.append(act('Delete','delete','dangerbtn'));
+    if(f.kind!=='name')row.append(copyrightBtn(f,li,list,msg));
     li.append(row);list.append(li);
+  }
+  loadTakedowns();
+}
+/* Copyright takedown (DMCA): hides the post so it can come back after a counter-notice, deletes its photo
+   file (photos are public links), and adds a strike against the poster. 3 strikes and they can't post. */
+function copyrightBtn(f,li,list,msg){
+  const b=el('button','btn sm','Copyright takedown');b.type='button';
+  b.title='Use this for a valid copyright notice. Hides the post and counts a strike against the poster.';
+  b.onclick=async()=>{
+    if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again: take down for copyright';return;}
+    b.disabled=true;
+    const {data,error}=await supabase.rpc('mod_copyright',{p_kind:f.kind,p_target:f.target,p_note:f.notes||null});
+    if(error){toast('Couldn’t do that: '+error.message);b.disabled=false;return;}
+    const r=(data&&data[0])||{};
+    if(r.photo_path)supabase.storage.from('photos').remove([r.photo_path]);
+    li.remove();if(!list.children.length)msg.textContent='Nothing is flagged right now.';
+    toast(r.blocked?`Taken down. That’s strike ${r.strikes}, so this person can’t post any more.`:`Taken down. That’s strike ${r.strikes||1} of 3 for this person.`,5000);
+    refresh();markup.reload();loadTakedowns();};
+  return b;
+}
+/* Recent copyright takedowns, with a way to put one back after a valid counter-notice. */
+async function loadTakedowns(){
+  const ul=$('#cpList'),m=$('#cpMsg');if(!ul)return;
+  const {data,error}=await supabase.rpc('mod_copyright_list');
+  ul.replaceChildren();
+  if(error){m.textContent=error.code==='PGRST202'?'Copyright tools need the 20261216_copyright.sql migration.':'Couldn’t load takedowns: '+error.message;return;}
+  m.textContent=data.length?'':'No copyright takedowns in the last 120 days.';
+  for(const t of data){
+    const li=el('li','moditem');
+    li.append(el('div','mk',`${t.kind==='reading'?'Ice report':'Markup'} · taken down ${new Date(t.created_at).toLocaleDateString()} · ${t.poster}: ${t.strikes} ${t.strikes===1?'strike':'strikes'}${t.blocked?' · blocked from posting':''}`));
+    li.append(el('div','ms',t.summary||''));
+    if(t.note)li.append(el('div','mn','“'+t.note+'”'));
+    const row=el('div','btns');const b=el('button','btn sm','Put back (counter-notice)');b.type='button';
+    b.onclick=async()=>{
+      if(b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent='Tap again to put it back';return;}
+      b.disabled=true;
+      const {error}=await supabase.rpc('mod_copyright_restore',{p_kind:t.kind,p_target:t.target});
+      if(error){toast('Couldn’t do that: '+error.message);b.disabled=false;return;}
+      li.remove();if(!ul.children.length)m.textContent='No copyright takedowns in the last 120 days.';
+      toast('Put back and the strike is cleared. A removed photo doesn’t come back; the poster can add it again.',5000);refresh();markup.reload();};
+    row.append(b);li.append(row);ul.append(li);
   }
 }
 $('#acctMod').addEventListener('click',openMod);
