@@ -213,7 +213,7 @@ function openPop(m, lngLat) {
   popAt = { id: m.id, lngLat };
   const age = days(Date.parse(m.verified_at)), old = isOld(m);
   const box = el('div', 'mkpop glass');
-  const x = el('button', 'x', '×'); x.setAttribute('aria-label', 'Close'); x.onclick = () => closePop();
+  const x = el('button', 'x', '×'); x.setAttribute('aria-label', 'Close'); x.onclick = () => { closePop(); opts.onPopClose?.(); };
   const kind = el('div', 'k', KINDS[m.kind]?.name || m.kind);
   box.append(x, kind);
   if (m.name) box.append(el('div', 'n', m.name));

@@ -325,7 +325,7 @@ map.on('load',()=>{
   map.addSource('me',{type:'geojson',data:fc([])});
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
-  markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id)});
+  markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id),onPopClose:()=>unfoldAfterPin()});
   editor.init(map,supabase,{needUser,toast,sendPrivate,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false),
     onOpen:()=>tips.show('markup'),onClose:()=>tips.left('markup')});
@@ -549,36 +549,94 @@ async function selectLake(id,fly,props){
   map.setFilter('sel',['==',['get','id'],id||'']);
   if(fly){query='';$('#q').value='';}
   renderList();
+  // Picking a lake, from the list or the map, swaps the list for just that lake's card.
+  setSheet('card',false);$('#list').scrollTop=0;
   if(!document.body.classList.contains('editing'))tips.show('lake');
   await loadGeom(l);
-  if(fly&&l.bbox){map.fitBounds([[l.bbox[0],l.bbox[1]],[l.bbox[2],l.bbox[3]]],
-    {padding:{top:70,bottom:wide()?70:innerHeight*0.48,left:wide()?390:30,right:wide()?60:30},maxZoom:12,duration:1400,essential:true});
-    if(!wide())collapse(true);}
-  // A tap on a lake brings the panel back if it was folded down or minimized.
-  if(!fly&&(sheet==='min'||(sheet==='card'&&!wide())))setSheet('open',false);
-  const row=document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);row&&row.scrollIntoView({block:wide()?'nearest':'start',behavior:'smooth'});
+  if(fly&&l.bbox){const below=wide()?70:Math.min(innerHeight*0.6,$('#panel').offsetHeight+20);
+    map.fitBounds([[l.bbox[0],l.bbox[1]],[l.bbox[2],l.bbox[3]]],
+    {padding:{top:70,bottom:below,left:wide()?390:30,right:wide()?60:30},maxZoom:12,duration:1400,essential:true});}
 }
-function clearSel(){tips.left('lake');selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();}
+/* Tapping away from a lake (or All lakes) brings the list back, unless you folded the panel away yourself. */
+function clearSel(){tips.left('lake');selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();
+  if(sheet!=='min'||pinMin)setSheet('open',false);}
+$('#backBtn').addEventListener('click',()=>{clearSel();setSheet('open',false);});
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim();renderList();},120);});
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const f=document.querySelector('.row');f&&selectLake(f.dataset.id,true);}});
 $('#sort').addEventListener('change',renderList);
 
 /* The lake panel has three states:
-   open: the full lake list. card: only the selected lake (after picking one on a phone, or while reporting).
+   open: the lake list, with nothing picked. card: only the picked lake, with All lakes to go back.
    min: only the top bar, so the whole map shows. The arrow minimizes, and brings back what was there before.
-   Open or minimized is remembered per device. */
-let sheet='open',sheetBefore='open';
+   On phones a map pin (or a markup item) folds the panel to min so its popup has the map; closing the
+   popup brings the panel back. Open or minimized (by the arrow) is remembered per device. */
+let sheet='open',sheetBefore='open',pinMin=false;
 function setSheet(st,save=true){
+  pinMin=false;
   if(st==='min'&&sheet!=='min')sheetBefore=sheet;
   sheet=st;const pn=$('#panel'),b=$('#sheetBtn'),down=st!=='open';
   pn.classList.toggle('collapsed',down);pn.classList.toggle('min',st==='min');
   b.setAttribute('aria-expanded',String(st!=='min'));
   b.setAttribute('aria-label',st==='min'?'Show lake info':'Minimize lake info');b.title=b.getAttribute('aria-label');
   b.style.transform=st==='min'?'rotate(180deg)':'';
+  syncGrab();
   if(save)store.set('list',st==='min'?'closed':'open');}
 const collapse=(c,save=true)=>setSheet(c?(sheet==='min'?'min':'card'):'open',save);
-$('#sheetBtn').addEventListener('click',()=>setSheet(sheet==='min'?(sheetBefore==='card'&&selected?'card':'open'):'min'));
+const unfoldTo=()=>sheetBefore==='card'&&selected?'card':'open',unfold=()=>setSheet(unfoldTo());
+$('#sheetBtn').addEventListener('click',()=>sheet==='min'?unfold():setSheet('min'));
+function foldForPin(){if(wide()||sheet==='min')return;setSheet('min',false);pinMin=true;}
+function unfoldAfterPin(){if(pinMin&&sheet==='min')setSheet(unfoldTo(),false);pinMin=false;}
 $('#searchBtn').addEventListener('click',()=>{collapse(false);const q=$('#q');q.focus();q.select();});
+/* On phones the open list has two heights: about half the screen, or tall (about three quarters) to see
+   several lakes at once. Drag the grab bar or the panel's top up or down, or tap the bar:
+   list: tap switches half and tall, a drag snaps to half or tall, or folds away well below half.
+   lake card: tap or drag down folds it away. Folded: tap or drag up brings back the list or the card.
+   The list height you pick is remembered per device. */
+let tall=store.get('listSize')==='tall',grabDrag=null,grabMoved=false;
+function syncGrab(){const g=$('#sheetGrab');if(!g)return;$('#panel').classList.toggle('tall',tall);
+  const l=sheet==='open'?(tall?'Show fewer lakes':'Show more lakes'):sheet==='card'?'Fold lake info away'
+    :unfoldTo()==='card'?'Show lake info':'Show lake list';g.setAttribute('aria-label',l);}
+function setTall(t,save=true){tall=t;if(save)store.set('listSize',t?'tall':'half');syncGrab();}
+function sheetStep(up){
+  if(up){if(sheet==='min')unfold();else if(sheet==='open')setTall(true);}
+  else if(sheet==='open'&&tall)setTall(false);else if(sheet!=='min')setSheet('min');}
+$('#sheetGrab').addEventListener('click',()=>{if(grabMoved){grabMoved=false;return;}
+  if(sheet==='open')setTall(!tall);else if(sheet==='card')setSheet('min');else unfold();});
+$('#sheetGrab').addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();sheetStep(e.key==='ArrowUp');}});
+{const pn=$('#panel');
+  const start=e=>{if(wide()||document.body.classList.contains('editing')||(e.pointerType==='mouse'&&e.button!==0))return;
+    if(e.target.closest('input,select,textarea,a,label,button:not(#sheetGrab)'))return;
+    grabMoved=false;grabDrag={id:e.pointerId,y0:e.clientY,h0:pn.offsetHeight,y:e.clientY,t:e.timeStamp,v:0,el:e.currentTarget,on:false,act:null};};
+  const move=e=>{const d=grabDrag;if(!d||e.pointerId!==d.id)return;
+    if(!d.on){if(Math.abs(e.clientY-d.y0)<6)return;
+      d.on=true;grabMoved=true;try{d.el.setPointerCapture(d.id);}catch(_){}
+      const up=e.clientY<d.y0;
+      // The lake card and the folded bar don't follow the finger: they fold or come back on release.
+      if(sheet==='card'){d.act=up?'none':'fold';return;}
+      if(sheet==='min'){if(!up){d.act='none';return;}
+        if(unfoldTo()==='card'){d.act='unfold';return;}
+        setSheet('open',false);}
+      pn.classList.add('dragging');}
+    if(d.act)return;
+    const H=pn.parentElement.clientHeight||innerHeight,top=Math.min(H*0.76,H-100);
+    pn.style.height=Math.max(80,Math.min(top,d.h0+d.y0-e.clientY))+'px';
+    const dt=e.timeStamp-d.t;if(dt>0){d.v=(d.y-e.clientY)/dt;d.y=e.clientY;d.t=e.timeStamp;}};
+  const end=e=>{const d=grabDrag;if(!d||e.pointerId!==d.id)return;grabDrag=null;
+    if(!d.on)return;
+    // The click that follows a drag on the bar is not a tap.
+    setTimeout(()=>{grabMoved=false;},250);
+    if(d.act){if(e.type==='pointercancel')return;if(d.act==='fold')setSheet('min');else if(d.act==='unfold')unfold();return;}
+    const H=pn.parentElement.clientHeight||innerHeight,h=pn.offsetHeight,half=H*0.52,hi=Math.min(H*0.76,H-100);
+    // A quick flick moves one step; otherwise snap to the nearest height, or fold away well below half.
+    let to=d.v>0.5?(h>half?'tall':'half'):d.v<-0.5?(h<half?'down':'half'):h<half*0.7?'down':Math.abs(h-half)<Math.abs(h-hi)?'half':'tall';
+    if(e.type==='pointercancel')to=tall?'tall':'half';
+    pn.style.height=`${h}px`;void pn.offsetHeight;pn.classList.remove('dragging');
+    if(to==='down')setSheet('min');else{setSheet('open');setTall(to==='tall');}
+    pn.style.height='';};
+  for(const el of [$('#sheetGrab'),pn.querySelector('.p-head')]){
+    el.addEventListener('pointerdown',start);el.addEventListener('pointermove',move);
+    el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);}}
+syncGrab();
 function section(btn,box,key,openByDefault=true){
   const set=(open,save=true)=>{box.classList.toggle('closed',!open);btn.setAttribute('aria-expanded',String(open));if(save)store.set(key,open?'open':'closed');};
   btn.addEventListener('click',()=>set(box.classList.contains('closed')));
@@ -678,7 +736,7 @@ document.querySelectorAll('#fcPreset button').forEach(b=>b.addEventListener('cli
 const pop=$('#pop');let popFor=null;
 function placePop(){const s=map.project([popFor.lon,popFor.lat]);pop.style.left=s.x+'px';pop.style.top=s.y+'px';}
 function showPop(r){popFor=r;pop.replaceChildren();
-  const x=el('button','x','×');x.setAttribute('aria-label','Close');x.onclick=hidePop;
+  const x=el('button','x','×');x.setAttribute('aria-label','Close');x.onclick=()=>{hidePop();unfoldAfterPin();};
   const v=el('div','v icev',fmt(r.inches)+' in');v.style.setProperty('--sw',iceCSS(r.inches));
   const iceTxt={clear:'Clear ice',white:'White / snow ice',mixed:'Clear under white'}[r.ice]||'Ice type not given';
   const snowTxt=r.snow==null?'snow not given':r.snow?fmt(r.snow)+' in snow on top':'no snow';
@@ -1090,11 +1148,11 @@ map.on('click',async e=>{
   }
   if(pinAlpha(map.getZoom())>0.3){let best=null,bd=18*18;
     for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<=bd){bd=d;best=r;}}
-    // A pin shows only its own report. The lake panel opens from a tap on the lake itself, and stays as it is here.
-    // On phones the bottom panel folds away too, so the pin and its popup have the whole map.
-    if(best){markup.closePop();if(!wide())setSheet('min',false);showPop(best);return;}}
+    // A pin shows only its own report. On phones the bottom panel folds away so the pin and its popup
+    // have the map; closing the popup brings the panel back as it was.
+    if(best){markup.closePop();foldForPin();showPop(best);return;}}
   hidePop();
-  if(markup.click(e))return;
+  if(markup.click(e)){foldForPin();return;}
   if(f)selectLake(f.properties.id,false,f.properties);else clearSel();
 });
 
@@ -1351,7 +1409,7 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
   if(deepR&&/^[A-Za-z0-9-]{1,64}$/.test(deepR)){
     const r=reports.find(x=>String(x.id)===deepR);
     if(r){const go=()=>{map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,
-        offset:[0,innerHeight*(wide()?0.62:0.45)-innerHeight/2]});map.once('moveend',()=>{if(!wide())setSheet('min',false);showPop(r);});};
+        offset:[0,innerHeight*(wide()?0.62:0.45)-innerHeight/2]});map.once('moveend',()=>{foldForPin();showPop(r);});};
       map.isMoving()?map.once('moveend',go):go();}
     else setTimeout(()=>toast('That report is older than 30 days or was removed, so it isn’t on the map now. Here are the latest reports for this lake.',6000),1600);}
   if(markup.validToken(deepMk)){
