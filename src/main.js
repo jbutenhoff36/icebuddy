@@ -2,7 +2,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { supabase } from './supabase.js';
-import './errors.js';
+import { logError } from './errors.js';
 import * as markup from './markup.js';
 import * as editor from './editor.js';
 import {checkVideo} from './video.js';
@@ -332,9 +332,31 @@ map.on('load',()=>{
   setSatellite(store.get('sat')==='on',false);
   depth.init(map,{base:BASE,before:'sel',toast,getSatellite:()=>satellite,onCharted:()=>{if(selected)renderList();}});
   syncStates();resize();draw();
+  watchLakeTiles();
   $('#loading').hidden=true;
   mapReady();
 });
+/* Lake outlines that fail to load stay blank until the page reloads. In the Android app the farthest zoom
+   has shown no lakes while closer zooms did, and nothing said why. Send any lake or depth tile failure to the
+   error log with the tile and zoom, retry the lakes once, and log once if the map is zoomed out, finished
+   drawing, and still has no lake outlines at all. */
+let lakeRetried=false,emptyLogged=false;
+function watchLakeTiles(){
+  map.on('error',e=>{
+    if(e.sourceId!=='lakes'&&e.sourceId!=='depth')return;
+    const c=e.tile?.tileID?.canonical;
+    // Wrapped so the error log's filter for ordinary network blips doesn't drop it.
+    logError(new Error(`Map tile failed (${e.error?.message||e.error||'no message'})`),`tile ${e.sourceId} ${c?c.z+'/'+c.x+'/'+c.y:'?'} at zoom ${map.getZoom().toFixed(1)}${native.isNative?' '+native.platform:''}`);
+    if(e.sourceId==='lakes'&&!lakeRetried){lakeRetried=true;
+      setTimeout(()=>{try{map.getSource('lakes')?.setUrl(TILE_URL);}catch(err){logError(err,'lake tile retry');}},1500);}
+  });
+  map.on('idle',()=>{
+    if(emptyLogged||map.getZoom()>=7||!map.getSource('lakes'))return;
+    if(map.querySourceFeatures('lakes',{sourceLayer:'lakes'}).length)return;
+    emptyLogged=true;
+    logError(new Error('No lake outlines drawn when zoomed out'),`zoom ${map.getZoom().toFixed(1)}${native.isNative?' '+native.platform:''}`);
+  });
+}
 function setSatellite(on,save=true){
   satellite=on;if(save)store.set('sat',on?'on':'off');
   $('#satBtn').setAttribute('aria-pressed',String(on));$('#satBtn').setAttribute('aria-label',on?'Show plain map':'Show satellite imagery');
