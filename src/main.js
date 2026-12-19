@@ -340,10 +340,12 @@ map.on('load',()=>{
    has shown no lakes while closer zooms did, and nothing said why. Send any lake or depth tile failure to the
    error log with the tile and zoom, retry the lakes once, and log once if the map is zoomed out, finished
    drawing, and still has no lake outlines at all. */
-let lakeRetried=false,emptyLogged=false;
+let lakeRetried=false,emptyLogged=false,lakeTileErrors=0;
 function watchLakeTiles(){
+  if(native.isNative)lakeMapCheck();
   map.on('error',e=>{
     if(e.sourceId!=='lakes'&&e.sourceId!=='depth')return;
+    if(e.sourceId==='lakes')lakeTileErrors++;
     const c=e.tile?.tileID?.canonical;
     // Wrapped so the error log's filter for ordinary network blips doesn't drop it.
     logError(new Error(`Map tile failed (${e.error?.message||e.error||'no message'})`),`tile ${e.sourceId} ${c?c.z+'/'+c.x+'/'+c.y:'?'} at zoom ${map.getZoom().toFixed(1)}${native.isNative?' '+native.platform:''}`);
@@ -356,6 +358,32 @@ function watchLakeTiles(){
     emptyLogged=true;
     logError(new Error('No lake outlines drawn when zoomed out'),`zoom ${map.getZoom().toFixed(1)}${native.isNative?' '+native.platform:''}`);
   });
+}
+/* The phone app has shown no lakes zoomed out while the website does, and nothing reached the error log.
+   Once per app version, the app sends one short report of what the map has: how many lake shapes are loaded
+   and drawn, and whether the app's own file server returns the right bytes for a piece of the lake file.
+   Comparing those bytes with the real file tells us whether the lake file is read correctly on the phone. */
+async function rangeProbe(from){
+  try{const r=await fetch(new URL(BASE+'lakes.pmtiles',location.href).href,{headers:{Range:`bytes=${from}-${from+7}`},cache:'no-store'});
+    const b=new Uint8Array(await r.arrayBuffer());
+    return `${r.status} len ${b.length} cr ${r.headers.get('content-range')||'-'} ${[...b.slice(0,8)].map(x=>x.toString(16).padStart(2,'0')).join('')}`;}
+  catch(err){return 'fail '+(err?.message||err);}
+}
+function lakeMapCheck(){
+  const key='lakeCheck:'+__APP_BUILD__;
+  try{if(localStorage.getItem(key))return;}catch{return;}
+  let done=false;
+  const run=async()=>{
+    if(done||map.getZoom()>=7)return;done=true;
+    try{localStorage.setItem(key,'1');}catch{}
+    const src=map.querySourceFeatures('lakes',{sourceLayer:'lakes'}).length;
+    const drawn=map.queryRenderedFeatures({layers:['water']}).length;
+    const [a,b]=await Promise.all([rangeProbe(0),rangeProbe(1000000)]);
+    logError(new Error(`Lake map check: zoom ${map.getZoom().toFixed(1)}, loaded ${src}, drawn ${drawn}, tile errors ${lakeTileErrors}, source ready ${map.isSourceLoaded('lakes')}`),
+      `${native.platform} ${innerWidth}x${innerHeight}@${devicePixelRatio} | r0 ${a} | r1M ${b}`);
+  };
+  map.once('idle',()=>setTimeout(run,1500));
+  setTimeout(run,12000);
 }
 function setSatellite(on,save=true){
   satellite=on;if(save)store.set('sat',on?'on':'off');
