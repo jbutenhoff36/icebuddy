@@ -1160,7 +1160,12 @@ map.on('click',async e=>{
 const SAFETY_KEY='ib-safety-v1';
 function safetyCheck(){
   let ok=false;try{ok=localStorage.getItem(SAFETY_KEY)==='yes';}catch(e){}
-  if(!ok)$('#safetyDlg').showModal();
+  if(!ok){
+    // Open with focus on the "I understand" button (autofocus), not the DNR link.
+    // Hide its focus outline until someone uses the keyboard, so nothing looks highlighted.
+    const d=$('#safetyDlg');d.classList.add('quietfocus');d.showModal();$('#safetyOk').focus();
+    d.addEventListener('keydown',()=>d.classList.remove('quietfocus'),{once:true});
+  }
 }
 $('#safetyOk').addEventListener('click',()=>{try{localStorage.setItem(SAFETY_KEY,'yes');}catch(e){}$('#safetyDlg').close();});
 $('#safetyDlg').addEventListener('cancel',e=>e.preventDefault());
