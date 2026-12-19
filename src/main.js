@@ -1,6 +1,7 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Protocol } from 'pmtiles';
+import { Protocol, PMTiles } from 'pmtiles';
+import { RangeSafeSource } from './tiles.js';
 import { supabase } from './supabase.js';
 import './errors.js';
 import * as markup from './markup.js';
@@ -54,6 +55,8 @@ maplibregl.addProtocol('usgs',async(params,abort)=>{
   }catch{return {data:buf};}
 });
 const TILE_URL='pmtiles://'+new URL(BASE+'lakes.pmtiles',location.href).href;
+// Read both tile files through RangeSafeSource, so lake outlines and depth charts also draw in the phone apps.
+for(const f of ['lakes.pmtiles','contours.pmtiles'])protocol.add(new PMTiles(new RangeSafeSource(new URL(BASE+f,location.href).href)));
 
 /* ---------- color scale (one scheme everywhere) ---------- */
 const STOPS=[[0,'--ice-0'],[3,'--ice-0'],[5.5,'--ice-1'],[9.5,'--ice-2'],[13,'--ice-3'],[16.5,'--ice-4'],[20,'--ice-5']];
