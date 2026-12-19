@@ -387,6 +387,7 @@ body.editing #toast{top:auto;bottom:calc(24px + env(safe-area-inset-bottom,0px))
 .dlg ul.safety{margin:0 0 12px;padding-left:20px;line-height:1.5;color:var(--ink-2)}
 .dlg ul.safety li{margin-bottom:4px}
 .dlg .fine{font-size:12px;color:var(--ink-3)}
+#safetyDlg.quietfocus #safetyOk:focus-visible{outline:none}
 #safetyOk{width:100%;justify-content:center;white-space:normal;height:auto;min-height:44px;padding:8px 14px}
 .safewarn{font-size:12px;line-height:1.4;color:#8a4b00;background:rgba(245,165,36,.14);border-radius:8px;padding:6px 9px;margin:8px 0}
 .safewarn a{color:inherit}
