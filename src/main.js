@@ -11,6 +11,7 @@ import * as depth from './depth.js';
 import { openShare, initShare, shareLink } from './share.js';
 import * as native from './native.js';
 import * as tips from './tips.js';
+import { readWhole } from './tiles.js';
 import './style.css';
 import './a11y.css';
 
@@ -19,6 +20,11 @@ native.start();
 /* small per-device settings */
 const store={get(k){try{return localStorage.getItem('icebuddy.'+k);}catch(e){return null;}},set(k,v){try{localStorage.setItem('icebuddy.'+k,v);}catch(e){}}};
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+/* On phones the panel is a bottom sheet and the map credits line sits just above it. Put the sheet in its
+   saved state and start tracking its height now, before the lake data loads, so the credits line isn't
+   drawn halfway up the screen for the first few seconds and then jumps down. */
+{const pn=$('#panel');if(pn){if(store.get('list')==='closed')pn.classList.add('collapsed','min');
+  if(window.ResizeObserver)new ResizeObserver(()=>document.documentElement.style.setProperty('--sheet-h',pn.offsetHeight+'px')).observe(pn);}}
 
 /* ---------- load data ---------- */
 const BASE=import.meta.env.BASE_URL+'data/mn/';
@@ -29,6 +35,8 @@ try{
 }catch(e){$('#ltxt').textContent='The lake data did not load. Check your connection and reload.';throw e;}
 // Tiles are read straight from the .pmtiles file with range requests, so only what is on screen downloads.
 const protocol=new Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
+// In the phone apps the built-in file server can't answer those range requests, so read the files whole there.
+if(native.isNative)readWhole(protocol,['lakes.pmtiles','contours.pmtiles'].map(f=>new URL(BASE+f,location.href).href));
 /* USGS returns plain white where it has no imagery (Canada, Lake Superior). JPEG blurs that white
    into a ragged off-white fringe at the edge of its coverage. Turn the pure white see-through, then
    grow that hole a few pixels into the pale fringe beside it, so the Landsat layer underneath shows
@@ -380,7 +388,7 @@ function lakeMapCheck(){
     const drawn=map.queryRenderedFeatures({layers:['water']}).length;
     const [a,b]=await Promise.all([rangeProbe(0),rangeProbe(1000000)]);
     logError(new Error(`Lake map check: zoom ${map.getZoom().toFixed(1)}, loaded ${src}, drawn ${drawn}, tile errors ${lakeTileErrors}, source ready ${map.isSourceLoaded('lakes')}`),
-      `${native.platform} ${innerWidth}x${innerHeight}@${devicePixelRatio} | r0 ${a} | r1M ${b}`);
+      `${native.platform} ${innerWidth}x${innerHeight}@${devicePixelRatio} | r0 ${a} | r1M ${b}`,true);
   };
   map.once('idle',()=>setTimeout(run,1500));
   setTimeout(run,12000);
@@ -1482,5 +1490,3 @@ setInterval(()=>{if(!document.hidden)refresh({delta:true});},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh({delta:true});});
 if('serviceWorker' in navigator&&import.meta.env.PROD&&!native.isNative)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});
 
-// On phones the panel is a bottom sheet: keep the map credits line just above it.
-{const pn=document.getElementById('panel');if(pn&&window.ResizeObserver)new ResizeObserver(()=>document.documentElement.style.setProperty('--sheet-h',pn.offsetHeight+'px')).observe(pn);}

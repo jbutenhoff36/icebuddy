@@ -7,11 +7,11 @@ const MAX = 5;
 const IGNORE = [/^Script error\.?$/i, /ResizeObserver loop/i, /^AbortError/i, /Load failed$/i, /Failed to fetch$/i, /NetworkError/i];
 const cut = (s, n) => (s == null ? null : String(s).slice(0, n));
 
-function send(message, source, stack) {
+function send(message, source, stack, always) {
   message = cut(message || 'Unknown error', 500);
   if (IGNORE.some((r) => r.test(message))) return;
   const key = message + '|' + (source || '');
-  if (seen.has(key) || seen.size >= MAX) return;
+  if (seen.has(key) || (!always && seen.size >= MAX)) return;
   seen.add(key);
   const row = {
     message,
@@ -25,8 +25,9 @@ function send(message, source, stack) {
   try { supabase.from('client_errors').insert(row).then(() => {}, () => {}); } catch { /* ignore */ }
 }
 
-export function logError(err, where) {
-  send(err && err.message ? err.message : String(err), where || null, err && err.stack);
+// always: send even after the 5-error limit (for one-off checks that must not be crowded out).
+export function logError(err, where, always = false) {
+  send(err && err.message ? err.message : String(err), where || null, err && err.stack, always);
 }
 
 window.addEventListener('error', (e) => {
