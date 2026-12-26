@@ -1214,7 +1214,7 @@ async function postReading(it){
       // "Already exists" means an earlier try got the photo through before the signal dropped.
       if(error&&!/exists/i.test(error.message))return noSignal(error)?{offline:true}:{msg:'The photo did not upload: '+error.message};
     }
-    const {error}=await limit(supabase.from('readings').insert({id:it.id,lake_id:it.lake,...it.f,photo_path,observed_at:new Date(Math.min(it.at,Date.now())).toISOString(),
+    const {error}=await limit(supabase.from('readings').insert({id:it.id,lake_id:it.lake,...it.f,photo_path,...(Date.now()-it.at>120e3?{observed_at:new Date(it.at).toISOString()}:{}),   // just written: the server's clock is the one to trust
       location:`SRID=4326;POINT(${it.lon} ${it.lat})`}));
     if(!error||error.code==='23505')return {ok:true};   // 23505: this same report already posted on an earlier try
     if(noSignal(error))return {offline:true};
