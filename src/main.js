@@ -45,7 +45,7 @@ maplibregl.addProtocol('usgs',async(params,abort)=>{
   if(!r.ok)throw new Error('tile '+r.status);
   const buf=await r.arrayBuffer();
   try{const bmp=await createImageBitmap(new Blob([buf]));
-    const w=bmp.width,h=bmp.height,c=new OffscreenCanvas(w,h),x=c.getContext('2d');x.drawImage(bmp,0,0);
+    const w=bmp.width,h=bmp.height,c=new OffscreenCanvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0);
     const img=x.getImageData(0,0,w,h),d=img.data,n=w*h,hole=new Uint8Array(n);let hit=0;
     for(let i=0;i<n;i++){const k=i*4;if(d[k]>=NOIMG&&d[k+1]>=NOIMG&&d[k+2]>=NOIMG){hole[i]=1;hit++;}}
     if(!hit)return {data:buf};
@@ -585,7 +585,7 @@ function lakeRow(l,detail){
     acts.append(rb,mb,nb,fb,sb);d.append(acts);
     const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
     if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,l.n===1?'Report':'Reports'));
-      d.append(el('h3',null,'Newest reports'),recentList(l));
+      d.append(el('h2',null,'Newest reports'),recentList(l));
       d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports.`));}
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. ${range.mode==='now'?'No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.':'No ice reports here in the dates you picked.'}`));
     const w=el('p','safewarn');w.append('No ice is guaranteed safe. Reports can be wrong or old. ');
@@ -759,7 +759,7 @@ function runForecast(){
   $('#fcEndTxt').append(el('span',diff<-0.05?'melt':null,diff>=0.05?`about +${fmt(diff)} in in 7 days`:diff<=-0.05?`about ${fmt(diff)} in in 7 days: thawing`:'little change in 7 days'),
     document.createTextNode(` · likely range ${fmt(lo[7])}–${fmt(hi[7])} in`));
   // chart
-  const svg=$('#fcChart'),Wc=340,Hc=150,L=30,Rt=8,T=10,B=24;
+  const svg=$('#fcChart'),Wc=340,Hc=150,L=30,Rt=14,T=10,B=24;
   const all=[...lo,...hi],ymax=Math.max(4,Math.ceil((Math.max(...all)+1)/2)*2),ymin=Math.max(0,Math.floor((Math.min(...all)-1)/2)*2);
   const X=i=>L+i*(Wc-L-Rt)/7,Y=v=>T+(Hc-T-B)*(1-(v-ymin)/(ymax-ymin));
   const NS='http://www.w3.org/2000/svg',mk=(t,at)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);return e;};
@@ -1324,7 +1324,10 @@ map.on('click',async e=>{
     if(best){markup.closePop();foldForPin();showPop(best);return;}}
   hidePop();
   if(markup.click(e)){foldForPin();return;}
-  if(f)selectLake(f.properties.id,false,f.properties);else clearSel();
+  // Zoomed out, a finger on a report dot can land beside the lake it stands for. Take the closest dot and fly to its lake.
+  const zoomedOut=map.getZoom()<8.5;let dot=null;
+  if(zoomedOut){let bd=26*26;for(const l of reported()){if(!l.center)continue;const p=map.project(l.center),d=(p.x-x)**2+(p.y-y)**2;if(d<bd&&(!f||d<14*14)){bd=d;dot=l;}}}
+  if(dot)selectLake(dot.id,true);else if(f)selectLake(f.properties.id,zoomedOut,f.properties);else clearSel();
 });
 
 /* ---------- Report this, admin review (the safety notice is in safety.js) ---------- */

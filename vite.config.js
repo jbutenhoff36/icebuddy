@@ -29,7 +29,8 @@ export default defineConfig({
   build: {
     target: 'es2022', chunkSizeWarningLimit: 1500,
     // The map and database libraries rarely change, so they get files of their own: an app update then downloads
-    // only the small part that did change, on the website and in the phone apps.
-    rollupOptions: { output: { manualChunks: id => /node_modules\/(maplibre-gl|pmtiles|fflate)\/.*\.js$/.test(id) ? 'map' : id.includes('node_modules/@supabase/') ? 'data' : undefined } },
+    // only the small part that did change, on the website and in the phone apps. Vite's own loader helper stays out of them,
+    // or the first script would have to wait for the whole map library before it could show anything.
+    rollupOptions: { output: { manualChunks: id => /preload-helper|commonjsHelpers/.test(id) ? 'boot' : /node_modules\/(maplibre-gl|pmtiles|fflate)\/.*\.js$/.test(id) ? 'map' : id.includes('node_modules/@supabase/') ? 'data' : undefined } },
   },
 });

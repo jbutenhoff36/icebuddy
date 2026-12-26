@@ -133,9 +133,9 @@ function lakeAtPoint(pt) {
 // While drawing, the lake is where the first point went; otherwise the lake in the middle of the screen.
 function curLake() {
   if (st?.lake && (st.pts.length || st.editing)) return st.lake;
-  // The lake that was picked, until the map is moved off it. Its middle is often covered by the sheet or is an island,
+  // The lake that was picked, until the person moves the map. Its middle is often covered by a sheet or is an island,
   // and going by the screen alone named a neighbouring lake.
-  if (lake?.bbox) { const b = lake.bbox, m = map.getCenter(); if (m.lng >= b[0] && m.lng <= b[2] && m.lat >= b[1] && m.lat <= b[3]) return lake; }
+  if (st?.picked) return st.picked;
   const c = map.getContainer(), x = c.clientWidth / 2, y = c.clientHeight / 2;
   // Middle of the screen, or failing that the nearest lake close to it. Land in the middle means no lake.
   return lakeAtPoint([x, y]) || lakeAtPoint([[x - 50, y - 50], [x + 50, y + 50]]) || null;
@@ -646,7 +646,7 @@ function open(existing, suggest = false) {
       o.collapse(true, false);
       document.body.classList.add('editing');
     }
-    st = { step: 'pick', pts: [], sel: -1, kind: null, lake: null, suggest };
+    st = { step: 'pick', pts: [], sel: -1, kind: null, lake: null, suggest, picked: lake };
     if (!suggest) getSuggestions().then(() => { if (st?.step === 'pick') drawSheet(); });
     sheet.hidden = false;
     if (existing) {
@@ -762,6 +762,7 @@ export function init(m, sb, options) {
   sheet = $('#ed'); fab = $('#edFab');
   addLayers();
   // The title follows the lake in the middle of the screen until you place a first point.
+  map.on('movestart', e => { if (st && e.originalEvent) st.picked = null; });
   map.on('moveend', () => checkOff());
   map.on('moveend', () => { if (st && (st.step === 'pick' || (st.step === 'draw' && !st.pts.length))) drawSheet(); else if (st?.step === 'draw') drawBar(); });
   new ResizeObserver(() => document.documentElement.style.setProperty('--edh', (sheet.hidden ? 0 : sheet.offsetHeight) + 'px')).observe(sheet);
