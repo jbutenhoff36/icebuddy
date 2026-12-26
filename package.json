@@ -23,14 +23,14 @@
     "@capacitor/push-notifications": "9.0.2",
     "@capacitor/splash-screen": "9.0.2",
     "@capgo/capacitor-updater": "9.1.1",
-    "@supabase/supabase-js": "2.45.4",
+    "@supabase/supabase-js": "2.50.5",
     "maplibre-gl": "4.7.1",
     "pmtiles": "3.2.1",
     "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@capacitor/cli": "9.2.0",
-    "vite": "5.4.11"
+    "vite": "5.4.21"
   },
   "icebuddyApp": {
     "minNativeBuild": 1,
