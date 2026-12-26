@@ -133,6 +133,9 @@ function lakeAtPoint(pt) {
 // While drawing, the lake is where the first point went; otherwise the lake in the middle of the screen.
 function curLake() {
   if (st?.lake && (st.pts.length || st.editing)) return st.lake;
+  // The lake that was picked, until the map is moved off it. Its middle is often covered by the sheet or is an island,
+  // and going by the screen alone named a neighbouring lake.
+  if (lake?.bbox) { const b = lake.bbox, m = map.getCenter(); if (m.lng >= b[0] && m.lng <= b[2] && m.lat >= b[1] && m.lat <= b[3]) return lake; }
   const c = map.getContainer(), x = c.clientWidth / 2, y = c.clientHeight / 2;
   // Middle of the screen, or failing that the nearest lake close to it. Land in the middle means no lake.
   return lakeAtPoint([x, y]) || lakeAtPoint([[x - 50, y - 50], [x + 50, y + 50]]) || null;

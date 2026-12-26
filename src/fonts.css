@@ -1,0 +1,3 @@
+/* The app's two typefaces, served from our own site (SIL Open Font License 1.1, see /licenses.txt). */
+@font-face{font-family:"Inter";src:url(./fonts/inter-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Bricolage Grotesque";src:url(./fonts/bricolage-grotesque-latin-wght-normal.woff2) format("woff2");font-weight:200 800;font-display:swap}

@@ -1,7 +1,6 @@
 /* Lake depth charts: Minnesota DNR contour lines (plus Ontario MNR and NOAA lines on border lakes and Lake Superior), off until the person turns them on.
    Tiles come from data/mn/contours.pmtiles (built by pipeline/build_contours.py) and only load
    while the layer is on and the map is zoomed in to a lake. */
-import './depth.css';
 
 const FONT = ['NotoSansMedium'];
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();

@@ -28,12 +28,12 @@
 <link rel="icon" href="%BASE_URL%icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="%BASE_URL%icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&display=swap">
+<link rel="preload" href="%BASE_URL%data/mn/lake_index.json" as="fetch" crossorigin="anonymous" fetchpriority="low">
+<link rel="preload" href="%BASE_URL%data/mn/borders.json" as="fetch" crossorigin="anonymous" fetchpriority="low">
 </head>
 <body>
-<div id="app">
-  <div id="map" aria-label="Map of Minnesota lakes colored by reported ice thickness"></div>
+<main id="app">
+  <div id="map" role="region" aria-label="Map of Minnesota lakes colored by reported ice thickness"></div>
   <canvas id="overlay"></canvas>
 
   <div id="mode" class="glass">
@@ -53,16 +53,16 @@
 
   <section id="ed" class="glass" hidden aria-label="Lake markup tools"></section>
 
-  <aside id="panel" class="glass">
+  <section id="panel" class="glass" aria-label="Lakes and reports">
     <button class="grab" id="sheetGrab" type="button" aria-label="Show more lakes" title="Drag up or down to resize the lake list"></button>
     <div class="p-head">
       <div class="brand">
-        <div class="wordmark">
+        <h1 class="wordmark">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11"/><path d="M9.5 3.5 12 5.5l2.5-2M9.5 20.5 12 18.5l2.5 2"/></svg>
           IceBuddy
-        </div>
-        <span class="chip">Beta</span><span style="flex:1"></span>
-        <button class="btn sm iconbtn" id="shareApp" type="button" aria-label="Share IceBuddy" title="Share IceBuddy"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg><span class="lbl">Share</span></button>
+        </h1>
+        <span class="chip">Beta</span>
+        <button class="btn sm iconbtn" id="shareApp" type="button" aria-label="Share IceBuddy" title="Share IceBuddy"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button>
         <button class="btn sm" id="authBtn">Sign in</button>
         <button class="btn sm searchbtn" id="searchBtn" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="lbl">Search lakes</span></button>
         <button class="sheet-toggle" id="sheetBtn" aria-label="Hide lake list" aria-expanded="true">
@@ -73,8 +73,9 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Search Minnesota lakes" autocomplete="off" aria-label="Search lakes">
       </div>
+      <p id="queued" hidden></p>
+      <p id="count" role="status">Lakes with reports</p>
       <div class="sortrow">
-        <span id="count">Lakes with reports</span>
         <select id="sort" aria-label="Sort lakes">
           <option value="thick">Thickest reported</option>
           <option value="thin">Thinnest reported</option>
@@ -82,11 +83,8 @@
           <option value="count">Most reports</option>
           <option value="az">Name A–Z</option>
         </select>
-      </div>
-      <div class="daterow">
-        <label for="dateMode">Dates</label>
         <select id="dateMode" aria-label="Which reports to show">
-          <option value="now">Current ice (last 30 days)</option>
+          <option value="now">Last 30 days</option>
           <option value="day">Last 24 hours</option>
           <option value="week">Last 7 days</option>
           <option value="winter">This winter</option>
@@ -100,18 +98,18 @@
       </div>
     </div>
     <button class="backlink" id="backBtn" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All lakes</button>
-    <ul id="list" role="listbox" aria-label="Lakes"></ul>
+    <ul id="list" role="list" aria-label="Lakes"></ul>
     <div class="pfoot">
       <button class="btn primary big" id="reportBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Report ice</button>
       <button class="btn" id="alertsBtn" aria-label="Notify me about ice"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Notify me</button>
     </div>
-  </aside>
+  </section>
 
   <div id="legend" class="glass">
-    <button class="coll" id="legendBtn" aria-expanded="true" aria-controls="legendBody"><h3>Reported ice thickness</h3><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-    <div class="lbody" id="legendBody">
-    <div class="ramp"></div>
+    <button class="coll" id="legendBtn" aria-expanded="true" aria-controls="legendBody"><span class="lh">Reported ice<span class="lx"> thickness</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="ramp" aria-hidden="true"></div>
     <div class="ticks"><span>0</span><span>4</span><span>7</span><span>12</span><span>20+ in</span></div>
+    <div class="lbody" id="legendBody">
     <p>Colors show what people reported, not whether ice will hold you. Ice is never guaranteed safe.</p>
     <div id="mkKey" class="mkkey" hidden>
       <h3>Lake markup</h3>
@@ -134,16 +132,17 @@
         <div class="seg" id="fcPreset" role="group" aria-label="Temperature presets"><button data-p="nws" aria-pressed="false">Weather forecast</button><button data-p="cold" aria-pressed="false">Cold snap</button><button data-p="normal" aria-pressed="true">Typical</button><button data-p="warm" aria-pressed="false">Warm spell</button></div></div>
       <div class="fgrid" id="fcDays"></div>
     </div>
-    <div class="fsum"><b id="fcEnd">—</b><span id="fcEndTxt"></span></div>
+    <div class="fsum" role="status"><b id="fcEnd">—</b><span id="fcEndTxt"></span></div>
     <svg id="fcChart" viewBox="0 0 340 150" role="img" aria-label="Estimated ice thickness over the next 7 days"></svg>
     <p class="fnote">Estimated growth only, from Stefan's freezing-degree-day rule. It says nothing about strength, cracks, pressure ridges, currents or slush, and real ice varies across a lake. Always check thickness yourself as you go out.</p>
     <p class="fnote" id="fcSrc"></p>
   </section>
-  <div id="attr"><span class="long">Lake outlines: Minnesota DNR · Imagery: USDA, USGS The National Map, NASA GIBS Landsat · Weather: NWS · </span><span class="short">MN DNR · USDA/USGS/NASA · NWS · </span><a href="/help.html" target="_blank" rel="noopener">Help</a> · <a href="#tips" id="tipsLink">Tips</a> · <a href="/credits.html" target="_blank" rel="noopener">Credits</a></div>
+  <div id="attr"><span class="long">Lake outlines: Minnesota DNR · Imagery: USDA, USGS The National Map, NASA GIBS Landsat · Weather: NWS · </span><span class="short">MN DNR · USDA/USGS/NASA · NWS · </span><a href="/help.html" target="_blank" rel="noopener">Help</a> · <a href="#tips" id="tipsLink">Tips</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a> · <a href="/credits.html" target="_blank" rel="noopener">Credits</a></div>
 
   <div id="tip" class="glass" hidden></div>
   <div id="pop" class="glass" hidden></div>
-  <div id="toast" class="glass" role="status" hidden></div>
+  <div id="toast" class="glass" hidden></div>
+  <div id="live" class="vh" role="status" aria-live="polite"></div>
   <dialog id="authDlg" class="glass" aria-labelledby="authTitle">
     <button class="x" id="authClose" aria-label="Close">×</button>
     <div id="authOut">
@@ -160,7 +159,7 @@
       <p class="fine">By signing in you agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms</a>. <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a></p>
     </div>
     <div id="authIn" hidden>
-      <h2>Your account</h2>
+      <h2 id="acctTitle">Your account</h2>
       <p>Signed in as <b id="authWho"></b>. <span class="sub" id="acctRole"></span></p>
       <label class="fl">Public name on your reports<span class="row2"><input id="acctName" maxlength="40" placeholder="Not shown (anonymous)"><button class="btn" id="acctNameSave">Save</button></span></label>
       <h3>Your alerts</h3>
@@ -268,7 +267,7 @@
     <button class="x" data-close aria-label="Close">×</button>
     <h2 id="alertTitle">Notify me</h2>
     <p>Get a phone notification when ice on a lake reaches the thickness you care about.</p>
-    <label class="fl">Lake<span class="lakepick"><input id="alertLakeQ" placeholder="Search lakes" autocomplete="off" aria-label="Lake"><ul id="alertLakeHits" class="hits" hidden></ul></span></label>
+    <label class="fl">Lake<span class="lakepick"><input id="alertLakeQ" placeholder="Search lakes" autocomplete="off" aria-label="Lake" role="combobox" aria-expanded="false" aria-controls="alertLakeHits" aria-autocomplete="list"><ul id="alertLakeHits" class="hits" role="listbox" aria-label="Matching lakes" hidden></ul></span></label>
     <div class="rule">When <select id="alertMetric" aria-label="Which ice measurement"><option value="average">the lake average</option><option value="any">any new report</option></select>
       is <select id="alertOp" aria-label="Comparison"><option value="gte">greater than</option><option value="lte">less than</option></select>
       <input class="num" id="alertIn" type="number" min="0" max="60" step="0.5" value="8" inputmode="decimal" aria-label="Inches"> in</div>
@@ -292,10 +291,11 @@
     <button class="x" id="rpClose" aria-label="Close">×</button>
     <div><h2 id="rpTitle">Report ice</h2><div class="sub" id="rpLake">We'll find the lake from your location or where you tap.</div></div>
     <div class="fields">
-      <label>Ice<span><input class="num" id="addVal" type="number" min="0" max="60" step="0.5" value="6" inputmode="decimal"> in</span></label>
+      <label>Ice (required)<span><input class="num" id="addVal" type="number" min="0" max="60" step="0.5" required inputmode="decimal" aria-describedby="addErr"> in</span></label>
       <label>Snow on top<span><input class="num" id="addSnow" type="number" min="0" max="48" step="0.5" placeholder="?" inputmode="decimal"> in</span></label>
       <label>Ice type<select id="addIce"><option value="">Not sure</option><option value="clear">Clear</option><option value="white">White / snow ice</option><option value="mixed">Clear under white</option></select></label>
     </div>
+    <p class="err" id="addErr" role="alert" hidden></p>
     <p class="safewarn">Your report helps others, but it never makes the ice safe. Keep checking as you go.</p>
     <label class="fl">Note (optional)<input id="addNote" maxlength="140" placeholder="Pressure ridge by the north point, slush near shore…"></label>
     <label class="fl" id="videoRow">Video link (optional)<input id="addVideo" type="url" inputmode="url" maxlength="300" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube, TikTok, Facebook or Instagram link" aria-describedby="videoHelp videoErr"><span class="hint" id="videoHelp">Post the video there first, then paste its link here.</span><span class="err" id="videoErr" role="alert" hidden></span></label>
@@ -305,8 +305,8 @@
       <button class="btn" id="addBtn" aria-pressed="false">Pick the spot on the map</button></div>
     <div class="btns" id="editBtns" hidden><button class="btn primary" id="editSave" type="button">Save changes</button><button class="btn" id="editCancel" type="button">Cancel</button></div>
   </section>
-  <div id="loading"><div class="glass"><b>Loading Minnesota lakes…</b><div class="bar"><i id="lbar"></i></div><span style="font-size:12px;color:var(--ink-2)" id="ltxt">Lake outlines from the Minnesota DNR</span></div></div>
-</div>
-<script type="module" src="/src/main.js"></script>
+  <div id="loading" role="status"><div class="glass"><b>Loading Minnesota lakes…</b><div class="bar"><i id="lbar"></i></div><span style="font-size:12px;color:var(--ink-2)" id="ltxt">Lake outlines from the Minnesota DNR</span></div></div>
+</main>
+<script type="module" src="/src/boot.js"></script>
 </body>
 </html>
