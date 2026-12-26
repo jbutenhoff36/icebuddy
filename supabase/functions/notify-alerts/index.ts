@@ -93,8 +93,10 @@ Deno.serve(async (req) => {
     if (a.metric === "any") {
       if (a.user_id === r.user_id) continue; // a "new report" alert about your own report is just noise
       const cool = a.last_sent_at && Date.now() - Date.parse(a.last_sent_at) < 6 * 3.6e6;
+      // a report that waited on a phone without signal can be days old by the time it posts: that isn't news
+      const old = Date.now() - Date.parse(r.observed_at) > 24 * 3.6e6;
       // unconfirmed outliers and batch reports don't trigger "any report" alerts
-      if (cool || r.flag || !meets(Number(r.inches), a.op, t)) continue;
+      if (cool || old || r.flag || !meets(Number(r.inches), a.op, t)) continue;
       body = `New report on ${name}: ${fmt(Number(r.inches))} in of ice.`;
     } else {
       // only when the average crosses the line, not on every report while it stays there
