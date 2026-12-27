@@ -313,3 +313,25 @@ body.editing #zoom #theme{display:none}
   #app:has(#panel:not(.collapsed)) #legend .coll,#app:has(#panel:not(.collapsed)) #legend .lbody{display:none}
 }
 .detail{grid-template-columns:repeat(3,minmax(0,1fr))}
+/* A tip sits clear of the form, pin or drawing tools it explains, and of the phone's own buttons. */
+@media (max-width:760px){
+  body.editing #pageTip:not(.inline){bottom:calc(max(var(--sheet-h,0px),var(--bot)) + 10px)}
+  #app:has(#pop:not([hidden])) #pageTip:not(.inline){bottom:calc(var(--bot) + 10px);z-index:12}
+}
+@media (min-width:761px){
+  body.editing #pageTip:not(.inline),#app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden]),#pop:not([hidden])) #pageTip:not(.inline){top:auto;bottom:44px;left:calc(var(--panel-r,392px) + 16px);transform:none;width:300px}
+  body.editing #pageTip:not(.inline){left:24px}
+}
+@media (min-width:761px) and (max-width:1100px){
+  #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden]),#pop:not([hidden])):has(#pageTip:not([hidden]):not(.inline)) #legend{display:none!important}
+}
+/* With a pin open, the tip takes the color key's corner, so it can't cover a marked hazard on the map. */
+@media (min-width:1101px){
+  #app:has(#pop:not([hidden])) #pageTip:not(.inline){left:auto!important;right:16px}
+  #app:has(#pop:not([hidden])):has(#pageTip:not([hidden]):not(.inline)) #legend{display:none!important}
+}
+/* Sideways phones: the tip goes over the lake panel, not the form or pin; while drawing, over the empty side of the map. */
+@media (min-width:761px) and (max-height:500px){
+  #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden]),#pop:not([hidden])) #pageTip:not(.inline){left:calc(env(safe-area-inset-left,0px) + 16px)!important;right:auto;bottom:calc(var(--bot) + 12px);width:300px}
+  body.editing #pageTip:not(.inline){left:auto!important;right:calc(env(safe-area-inset-right,0px) + 12px);bottom:calc(var(--bot) + 26px)}
+}

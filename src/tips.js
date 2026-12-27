@@ -5,7 +5,7 @@
 
 export const PAGES = {
   map: [
-    ['Find your lake', 'Search by name, or tap a lake on the map. Lakes and dots are colored by the ice people reported there.'],
+    ['Find your lake', 'Search by name, or tap a lake on the map. Lakes and dots are colored by the ice people reported. Where reports vary a lot, only the dots are.'],
     ['Zoom in for details', 'Zoom in to see each report as a pin. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
   ],
   lake: [
@@ -13,21 +13,21 @@ export const PAGES = {
     ['What you can do here', 'Report ice here, Mark up to draw roads and hazards, Notify me for alerts, Ice calc to estimate growth, and Share to send a link.'],
   ],
   pin: [
-    ['Help others trust reports', 'Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. Use Flag a problem for anything fake, rude or unsafe.'],
+    ['Help others trust reports', 'Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. You can vote once your account is 3 days old. Use Flag a problem for anything fake, rude or unsafe.'],
   ],
   report: [
     ['Report ice', 'Enter the inches of ice you measured. Everything else is optional. No signal? The report saves on your phone and posts when you’re back online.'],
     ['Pick the spot', 'Tap Use my GPS when you’re on the ice, or Pick on the map and tap where you measured.'],
   ],
   markup: [
-    ['Mark up the lake', 'Pick what to add: road, trail, ridge, hazard, area or label. Then tap points on the map and tap Next to name and save it.'],
-    ['Keep it current', 'Others can confirm what you drew or suggest a change. Anything not checked in 3 days is shown as old.'],
+    ['Mark up the lake', 'Pick what to add: road, trail, ridge, bridge, hazard, area or label. Then tap points on the map and tap Next to name and save it.'],
+    ['Keep it current', 'What you draw is private until you make it public, but hazards start public. Others can confirm public ones or suggest a change. Anything not checked in 3 days is shown as old.'],
   ],
   alerts: [
-    ['Get alerts', 'Pick a lake, then when to hear about it: when the lake average, or any new report, is above or below the inches you pick.'],
+    ['Get alerts', 'Pick a lake, then when to hear about it: when the lake average, or any new report, is greater or less than the inches you pick.'],
   ],
   calc: [
-    ['Ice calc', 'Enter today’s ice and snow, then pick a weather preset or type each day’s temperature. It estimates growth only, not strength.'],
+    ['Ice calc', 'Check today’s ice and snow, then use the forecast, pick a weather preset or type each day’s temperature. It estimates thickness only, not strength.'],
   ],
 };
 
