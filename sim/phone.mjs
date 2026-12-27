@@ -11,20 +11,21 @@ async function attach(){for(let i=0;i<60;i++){try{const pid=sh('shell','pidof',P
   await cmd('Runtime.enable');return;}catch(e){await sleep(1500);}}throw Error('could not reach the app');}
 const cmd=(method,params={})=>new Promise((r,j)=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}));setTimeout(()=>j(Error('timeout '+method)),30000);});
 const ev=async s=>{const r=await cmd('Runtime.evaluate',{expression:s,awaitPromise:true,returnByValue:true});if(r.result?.exceptionDetails)throw Error(r.result.exceptionDetails.exception?.description||'eval');return r.result?.result?.value;};
-let n=0,mode='';const pic=async name=>{await sleep(900);fs.writeFileSync(`shots/${API}-${mode}-${String(++n).padStart(2,'0')}-${name}.png`,x('adb',['exec-out','screencap','-p'],{maxBuffer:5e7}));};
+let n=0,mode='';const pic=async name=>{await sleep(900);if(!alive()){say('the simulated phone is gone');process.exit(3);}fs.writeFileSync(`shots/${API}-${mode}-${String(++n).padStart(2,'0')}-${name}.png`,x('adb',['exec-out','screencap','-p'],{maxBuffer:5e7}));};
 // Tap what a finger would: the middle of the element on the real screen.
 let off=null;
 async function tap(t,s='button,a,summary,label,input,select'){const p=await ev(`(()=>{const e=[...document.querySelectorAll(${JSON.stringify(s)})].filter(e=>e.checkVisibility()&&new RegExp(${JSON.stringify(t)},'i').test((e.innerText||'')+' '+(e.getAttribute('aria-label')||'')+' #'+e.id)).pop();if(!e)return null;e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,devicePixelRatio];})()`);
  if(!p)throw Error('no '+t);sh('shell','input','tap',String(Math.round(p[0]*p[2])),String(Math.round(p[1]*p[2]+off)));await sleep(1200);}
 const back=async()=>{sh('shell','input','keyevent','4');await sleep(1200);};
+const alive=()=>{try{return x('adb',['get-state'],{timeout:9000}).toString().trim()==='device';}catch{return false;}};
 const front=()=>{const s=sh('shell','dumpsys','activity','activities').toString();return (s.match(/topResumedActivity=.*?u0 (\S+)/)||s.match(/mResumedActivity.*?u0 (\S+)/)||[])[1]||'';};
 const ok=(t,v,e='')=>say(v?'PASS':'FAIL',API,mode,t,v?'':e);
 const insets=()=>ev(`(()=>{const d=document.createElement('div');d.style.cssText='position:fixed;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';document.body.append(d);const c=getComputedStyle(d),r=[c.paddingTop,c.paddingBottom,getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-bottom'),innerWidth+'x'+innerHeight,screen.width+'x'+screen.height,navigator.userAgent.match(/Chrome\\/[\\d.]+/)[0]];d.remove();return r.join(' ');})()`);
-async function run(m,night){mode=m+(night?'dark':'');n=0;sh('shell','cmd','overlay','enable-exclusive','--category','com.android.internal.systemui.navbar.'+(m==='gesture'?'gestural':'threebutton'));sh('shell','cmd','uimode','night',night?'yes':'no');await sleep(4000);
+const only=process.argv[2];async function run(m,night){if(only&&only!==m)return;mode=m+(night?'dark':'');n=0;sh('shell','cmd','overlay','enable-exclusive','--category','com.android.internal.systemui.navbar.'+(m==='gesture'?'gestural':'threebutton'));sh('shell','cmd','uimode','night',night?'yes':'no');await sleep(4000);
  sh('shell','pm','clear',PK);sh('shell','am','start','-W','-n',PK+'/.MainActivity');await attach();
  await ev(`new Promise(r=>{const t=setInterval(()=>{const l=document.querySelector('#loading');if(document.readyState==='complete'&&(!l||l.hidden)){clearInterval(t);r(1);}},300);setTimeout(()=>r(0),25000);})`);await sleep(3000);
  say(mode,'insets top/bottom/var, view, screen, engine:',await insets());off=0;
- const st=async(name,f)=>{try{await f();}catch(e){ok(name,false,e.message.slice(0,200));await pic('problem-'+name.replace(/\W+/g,'-'));}};
+ const st=async(name,f)=>{try{await f();}catch(e){ok(name,false,e.message.slice(0,200)+' | '+await ev(`document.querySelector('#panel').className+' dlg='+(document.querySelector('dialog[open]')?.id||'none')+' body='+document.body.className`).catch(()=>''));await pic('problem-'+name.replace(/\W+/g,'-'));}};
  await pic('first-open');
  await st('safety notice closes',async()=>{await tap('#safetyOk');ok('safety notice closes',!await ev(`document.querySelector('#safetyDlg')?.open||false`));await pic('tip');});
  await st('session',async()=>{await ev(`localStorage['icebuddy.tipsSeen']=JSON.stringify({guest:{seen:[],off:true}});localStorage['ib-safety-v1']='yes';localStorage['sb-127-auth-token']=${JSON.stringify(JSON.stringify({access_token:'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJleHAiOjQxMDI0NDQ4MDB9.x',refresh_token:'r',expires_at:4102444800,expires_in:9e8,token_type:'bearer',user:{id:'11111111-1111-4111-8111-111111111111',email:'tester@example.com',created_at:'2026-11-01T00:00:00Z'}}))};location.reload();1`);await sleep(9000);});

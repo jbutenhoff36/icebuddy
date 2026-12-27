@@ -12,9 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        level: ['35', '36']
+        include:
+          - level: '35'
+            gpu: lavapipe
+          - level: '36'
+            gpu: swangle_indirect
     env:
       LEVEL: ${{ matrix.level }}
+      GPU: ${{ matrix.gpu }}
       ANDROID_AVD_HOME: /home/runner/.android/avd
       VITE_SUPABASE_URL: http://127.0.0.1:54999
       VITE_SUPABASE_ANON_KEY: test
@@ -51,7 +56,7 @@ jobs:
           $B/sdkmanager --install "emulator" "platform-tools" "system-images;android-$LEVEL;google_apis;x86_64" < /dev/null | tail -3
           echo no | $B/avdmanager create avd -n phone -k "system-images;android-$LEVEL;google_apis;x86_64" -d pixel_7
           printf 'hw.keyboard=no\nhw.ramSize=4096\n' >> ~/.android/avd/phone.avd/config.ini
-          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emu.log 2>&1 &
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu $GPU -memory 4096 > emu.log 2>&1 &
           export PATH=$PATH:$ANDROID_HOME/platform-tools
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb shell settings put secure show_ime_with_hard_keyboard 1
@@ -67,6 +72,10 @@ jobs:
         run: |
           mkdir -p shots; cp emu.log server.log shots/ || true
           timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d -t 1500 '*:E' > shots/logcat.txt || true
+          echo "== phone log"; tail -40 emu.log || true; free -m; sudo dmesg | grep -iE "oom|killed|segfault" | tail -5 || true
+          echo "== crashes"; grep -iE "fatal|crash|chromium" shots/logcat.txt | tail -20 || true
+      - if: always()
+        run: node sim/show.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:
