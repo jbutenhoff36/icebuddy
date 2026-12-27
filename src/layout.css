@@ -113,7 +113,7 @@ body.editing #zoom #theme{display:none}
   #app:has(#panel.typing:not(.collapsed)) #attr{display:none}
 
   /* Credits: one line right above the sheet. */
-  #attr{right:8px;padding:2px 8px;white-space:nowrap}
+  #attr{right:8px;padding:2px 8px;max-width:calc(100% - 16px);text-align:right}
   #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #attr{display:none}
 
   #toast{left:12px;right:12px;transform:none;width:auto;top:auto;bottom:calc(max(var(--sheet-h,0px),var(--bot)) + 34px)}
@@ -233,4 +233,8 @@ body.editing #zoom #theme{display:none}
   /* A lake's card opens at about half height, so the lake itself stays in view; drag or scroll for the rest. */
   #panel.collapsed:not(.min):not(.tall){max-height:58%}
 }
-.detail .stat:first-child span{white-space:nowrap}
+.row.on .detail{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr)}
+#zlFit{position:absolute;visibility:hidden;white-space:nowrap}
+#zoom.nowords .zl:not(#zlFit){display:none}
+#zoom.nowords button,#zoom.nowords #zin,#zoom.nowords #zout{width:44px;height:44px}
+#zoom.nowords svg{width:22px;height:22px}
