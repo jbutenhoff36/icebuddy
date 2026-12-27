@@ -339,7 +339,7 @@ map.on('load',()=>{
   markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id),onPopClose:()=>unfoldAfterPin()});
   editor.init(map,supabase,{needUser,toast,sendPrivate,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false),
-    onOpen:()=>tips.show('markup'),onClose:()=>tips.left('markup')});
+    onOpen:()=>{navButtons();tips.show('markup');},onClose:()=>{navButtons();tips.left('markup');}});
   setSatellite(store.get('sat')==='on',false);
   depth.init(map,{base:BASE,before:'sel',toast,getSatellite:()=>satellite,onCharted:()=>{if(selected)renderList();}});
   syncStates();resize();draw();
@@ -397,7 +397,7 @@ function lakeMapCheck(){
   setTimeout(run,12000);
 }
 function setSatellite(on,save=true){
-  satellite=on;if(save)store.set('sat',on?'on':'off');
+  satellite=on;if(save)store.set('sat',on?'on':'off');navButtons();
   $('#satBtn').setAttribute('aria-pressed',String(on));$('#satBtn').setAttribute('aria-label',on?'Show plain map':'Show satellite imagery');
   if(!map.getLayer('sat'))return;
   for(const id of ['sat-base','sat'])map.setLayoutProperty(id,'visibility',on?'visible':'none');
@@ -734,7 +734,11 @@ if(store.get('list')==='closed')setSheet('min',false);
 /* light / dark map */
 const MOON='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',SUN='M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z';
 const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;};
-function themeIcon(){const d=isDark();$('#themeIcon').setAttribute('d',d?SUN:MOON);$('#theme').setAttribute('aria-label',d?'Switch to light map':'Switch to dark map');}
+function themeIcon(){const d=isDark();$('#themeIcon').setAttribute('d',d?SUN:MOON);$('#theme').setAttribute('aria-label',d?'Switch to light map':'Switch to dark map');navButtons();}
+/* In the Android app, keep the phone's own buttons readable: on phones they sit on the panel, and on the map
+   when it is wide or while marking up. */
+function navButtons(){const onMap=wide()||document.body.classList.contains('editing');native.navButtons(isDark()||(onMap&&satellite));}
+matchMedia('(max-width:760px)').addEventListener('change',navButtons);
 const savedTheme=store.get('theme');if(savedTheme==='light'||savedTheme==='dark')document.documentElement.dataset.theme=savedTheme;
 themeIcon();
 $('#theme').addEventListener('click',()=>{const next=isDark()?'light':'dark';document.documentElement.dataset.theme=next;store.set('theme',next);themeIcon();});

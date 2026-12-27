@@ -103,11 +103,11 @@
   #panel:not(.collapsed):not(.tall){height:62%}
 }
 @media (max-height:520px) and (min-width:761px){
-  #panel{width:340px;top:8px;bottom:8px}
+  #panel{width:340px;top:8px;bottom:max(8px,env(safe-area-inset-bottom,0px))}
   .p-head{padding:6px 12px 8px;gap:6px}
   #count{display:none}
   .pfoot{padding:8px 12px}
-  #legend{right:auto;left:calc(max(16px,env(safe-area-inset-left,0px)) + 352px);bottom:28px;width:200px}
+  #legend{right:auto;left:calc(max(16px,env(safe-area-inset-left,0px)) + 352px);bottom:calc(25px + max(3px,env(safe-area-inset-bottom,0px)));width:200px}
   #legend .lx,.brand .chip{display:none}
   #mode{left:calc(max(16px,env(safe-area-inset-left,0px)) + 352px);transform:none}
   #attr{max-width:calc(100% - 384px)}

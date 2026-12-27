@@ -100,6 +100,22 @@ function openLink(url) {
   } catch { }
 }
 
+/* ---------- Android navigation buttons ---------- */
+// Android draws its back, home and recents buttons over the bottom of the app. By default their color follows
+// the phone's dark mode, not the app's, so a phone in dark mode drew white buttons on the light panel.
+let navDark = null;
+export async function navButtons(onDark) {
+  if (platform !== 'android' || onDark === navDark) return;
+  navDark = onDark;
+  try {
+    const { SystemBars } = await import('@capacitor/core');
+    // "DARK" means light buttons for a dark background. The bar at the top keeps following the phone.
+    await SystemBars.setStyle({ style: navDark ? 'DARK' : 'LIGHT', bar: 'NavigationBar' });
+  } catch (e) {
+    console.warn('navigation button color', e);
+  }
+}
+
 /* ---------- start ---------- */
 export async function start() {
   if (!isNative) return;
