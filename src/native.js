@@ -100,6 +100,15 @@ function openLink(url) {
   } catch { }
 }
 
+/* ---------- Android's Back button ---------- */
+// Without this, Back does nothing at all in the app. goBack closes the top thing that's open and says whether it did;
+// with nothing open, Back leaves the app running and returns to the phone's home screen, like other map apps.
+export async function onBack(goBack) {
+  if (platform !== 'android') return;
+  const { App } = await import('@capacitor/app');
+  App.addListener('backButton', () => { if (!goBack()) App.minimizeApp().catch(() => {}); });
+}
+
 /* ---------- Android navigation buttons ---------- */
 // Android draws its back, home and recents buttons over the bottom of the app. By default their color follows
 // the phone's dark mode, not the app's, so a phone in dark mode drew white buttons on the light panel.
