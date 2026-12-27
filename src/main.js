@@ -670,9 +670,9 @@ async function selectLake(id,fly,props){
   if(fromList)focusRow(id);   // the list was just redrawn: keep the keyboard where it was, on this lake
   if(!document.body.classList.contains('editing'))tips.show('lake');
   await loadGeom(l);
-  if(fly&&l.bbox){const below=wide()?70:Math.min(innerHeight*0.6,$('#panel').offsetHeight+20);
+  if(fly&&l.bbox){const below=wide()?70:Math.min(innerHeight*0.74,$('#panel').offsetHeight+14);
     map.fitBounds([[l.bbox[0],l.bbox[1]],[l.bbox[2],l.bbox[3]]],
-    {padding:{top:70,bottom:below,...sides()},maxZoom:12,duration:1400});}
+    {padding:{top:!wide()&&innerHeight<=700?44:70,bottom:below,...sides()},maxZoom:12,duration:1400});}
 }
 /* Tapping away from a lake (or All lakes) brings the list back, unless you folded the panel away yourself. */
 function clearSel(){tips.left('lake');selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();

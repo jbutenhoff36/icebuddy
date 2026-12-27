@@ -135,6 +135,13 @@ body.editing #zoom #theme{display:none}
 /* A tall sheet reaches the key and the map buttons, so the credits line steps aside until the sheet is lower. */
 @media (max-width:760px){
   #app:has(#panel.collapsed:not(.min),#panel.tall:not(.collapsed)) #attr{display:none}
+  /* With one lake open, the key would cover that lake. The card gives its thickness and color; the key is back when the card is lowered. */
+  #app:has(#panel.collapsed:not(.min)) #legend{display:none}
+}
+@media (max-height:520px){#app:has(#panel.collapsed:not(.min)) #legend{display:none}}
+@media (max-width:760px) and (max-height:799px){
+  /* Short phones: a lake's card stops below the map buttons instead of cutting them in half. */
+  #panel.collapsed:not(.min):not(.tall){max-height:max(55%,min(76%,calc(100% - var(--top) - 168px)))}
 }
 /* Short phones: the key takes the scale's place at the top, so more of the map shows. Picked dates still show there. */
 @media (max-width:760px) and (max-height:700px){
@@ -166,7 +173,7 @@ body.editing #zoom #theme{display:none}
   #panel.collapsed:not(.min) .brand{flex-wrap:wrap}
   #panel.collapsed:not(.min) .wordmark,#panel.min .wordmark{margin-right:auto}
   .brand .backlink{order:9;margin:-2px 0 -4px -8px}
-  #ed{width:min(760px,calc(100% - 150px))}
+  #ed{width:min(760px,calc(100% - 178px))}
   .ed-kinds{flex-wrap:nowrap}
   .ed-kind{padding:0 8px}
 }
