@@ -1140,6 +1140,11 @@ supabase.auth.onAuthStateChange((ev,session)=>{
 /* ---------- location (asks every time until it's allowed) ---------- */
 function locSteps(){
   const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua),android=/Android/.test(ua);
+  // In the phone apps there is no address bar, so point at the app's own switch.
+  if(native.isNative&&ios)return ['Open the <b>Settings</b> app and find <b>IceBuddy</b> in the app list.','Tap <b>Location</b> and choose <b>While Using the App</b>.',
+    'If Location isn’t listed, check <b>Privacy &amp; Security → Location Services</b> is on. Then come back and tap <b>Try again</b>.'];
+  if(native.isNative)return ['Open your phone’s <b>Settings</b>, then <b>Location</b>, and make sure it is on.',
+    'Under <b>Apps → IceBuddy → Permissions → Location</b>, choose <b>Allow only while using the app</b>.','Come back here and tap <b>Try again</b>.'];
   if(ios)return ['Open the <b>Settings</b> app, then <b>Privacy &amp; Security → Location Services</b>. Make sure it is on.',
     'Scroll to <b>Safari Websites</b> and choose <b>While Using the App</b>.',
     'Back in IceBuddy, tap <b>aA</b> in the address bar → <b>Website Settings → Location → Allow</b>, then <b>Try again</b>.'];
@@ -1150,7 +1155,7 @@ function locSteps(){
 }
 let locWaiter=null;
 function showLocHelp(denied){
-  $('#locWhy').textContent=denied?'Location is blocked for IceBuddy. Phones don’t let a website open their settings for you, so here is where to turn it on:'
+  $('#locWhy').textContent=denied?(native.isNative?'Location is off for IceBuddy, or off on this phone. Here is where to turn it on:':'Location is blocked for IceBuddy. Phones don’t let a website open their settings for you, so here is where to turn it on:')
     :'IceBuddy needs your location to show where you are and drop a report where you’re standing. It’s only used when you tap a location button.';
   $('#locSteps').innerHTML=denied?locSteps().map(t=>`<li>${t}</li>`).join(''):'';
   if(!$('#locDlg').open)$('#locDlg').showModal();
