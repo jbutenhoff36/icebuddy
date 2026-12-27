@@ -37,7 +37,7 @@ const agoTxt = d => d < 1 / 24 ? 'just now' : d < 1 ? Math.round(d * 24) + ' h a
 /* ---------- icons, drawn once on a canvas ---------- */
 function icon(w, h, paint) {
   const r = 2, c = document.createElement('canvas'); c.width = w * r; c.height = h * r;
-  const x = c.getContext('2d'); x.scale(r, r); paint(x);
+  const x = c.getContext('2d', { willReadFrequently: true }); x.scale(r, r); paint(x);
   return { img: x.getImageData(0, 0, w * r, h * r), pixelRatio: r };
 }
 function addIcons() {

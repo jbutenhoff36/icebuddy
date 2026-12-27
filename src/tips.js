@@ -16,7 +16,7 @@ export const PAGES = {
     ['Help others trust reports', 'Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. Use Report this for anything fake, rude or unsafe.'],
   ],
   report: [
-    ['Report ice', 'Enter the ice in inches. Snow, ice type, a note, a photo or a video link are all optional.'],
+    ['Report ice', 'Enter the inches of ice you measured. Everything else is optional. No signal? The report saves on your phone and posts when you’re back online.'],
     ['Pick the spot', 'Tap Here, at my GPS spot when you’re on the ice, or Pick the spot on the map and tap where you measured.'],
   ],
   markup: [
@@ -52,7 +52,7 @@ export function init(getUserId) {
   who = getUserId;
   card = document.createElement('div');
   card.id = 'pageTip'; card.className = 'glass'; card.hidden = true;
-  card.setAttribute('role', 'dialog'); card.setAttribute('aria-labelledby', 'pageTipTitle');
+  card.setAttribute('role', 'region'); card.setAttribute('aria-labelledby', 'pageTipTitle');
   card.innerHTML = '<button class="x" type="button" aria-label="Close tips">×</button><p class="tipstep" id="pageTipStep"></p>'
     + '<h3 id="pageTipTitle"></h3><p id="pageTipBody"></p>'
     + '<div class="btns"><button class="btn sm primary" id="pageTipNext" type="button">Got it</button><button class="link" id="pageTipOff" type="button">Turn off tips</button></div>';
@@ -77,6 +77,9 @@ function open(p, where) {
   const parent = host || document.getElementById('app') || document.body;
   if (host) parent.insertBefore(card, host.querySelector('h2') || parent.firstChild); else parent.append(card);
   render(0); card.hidden = false;
+  // Read the tip out without taking the keyboard away from what the person was doing.
+  const live = document.getElementById('live');
+  if (live && !host) setTimeout(() => { if (page === p) live.textContent = 'Tip: ' + PAGES[p][0].join('. '); }, 400);
 }
 
 /* The first time a part of the app opens, show its tips. A newer part replaces a card that's still up;
