@@ -5,11 +5,11 @@
 
 export const PAGES = {
   map: [
-    ['Find your lake', 'Search by name, or tap a lake on the map. Each lake is colored by the ice people reported there.'],
+    ['Find your lake', 'Search by name, or tap a lake on the map. Lakes and dots are colored by the ice people reported there.'],
     ['Zoom in for details', 'Zoom in to see each report as a pin. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
   ],
   lake: [
-    ['This lake’s card', 'It shows the average ice, the thinnest and thickest reports, and how many there are. The average leans toward newer and confirmed reports.'],
+    ['This lake’s card', 'It shows the average ice, or the range where reports vary a lot, plus the thinnest and thickest. The average leans toward newer and confirmed reports.'],
     ['What you can do here', 'Report ice here, Mark up to draw roads and hazards, Notify me for alerts, Ice calc to estimate growth, and Share to send a link.'],
   ],
   pin: [
