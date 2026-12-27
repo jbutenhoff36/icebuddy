@@ -292,3 +292,23 @@ body.editing #zoom #theme{display:none}
   #pageTip:not(.inline){left:calc(50% + 158px);width:min(300px,calc(100% - 520px))}
   #mode:has(.hist:not([hidden])) .sbar,#mode:has(.hist:not([hidden])) #sbarTxt{display:none}
 }
+#pop{scroll-margin-top:var(--top)}
+.ed-picks{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.ed-picks .btn{padding:0 4px;justify-content:center;font-size:13px}
+.ed-picks .btn[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+#fcDays input{text-align:center;padding-left:4px;padding-right:4px}
+.brand .chip{margin-left:6px}
+@media (max-width:380px){
+  #modDlg .btns:has(button:nth-child(3)){display:grid;grid-template-columns:1fr 1fr}
+  #modDlg .btns .btn{justify-content:center}
+}
+@media (max-height:520px){
+  #safetyDlg{width:min(620px,calc(100% - 24px));max-width:none;padding-bottom:0}
+  #safetyDlg .btns{position:sticky;bottom:0;margin:8px 0 0;padding:8px 0 14px;background:var(--panel-solid)}
+  #app:has(#pop:not([hidden])) #attr{display:none}
+}
+@media (max-width:760px) and (max-height:700px){
+  /* Short phones: while the list is open, a slim key sits just above it, clear of the northern lakes. */
+  #app:has(#panel:not(.collapsed)):not(:has(#pop:not([hidden]),#pageTip:not([hidden]):not(.inline),#rp:not([hidden]):not(.peek),#fc:not([hidden]))) #legend{display:block;top:auto!important;bottom:calc(var(--sheet-h,0px) + 36px);padding:8px 10px 6px;width:150px!important}
+  #app:has(#panel:not(.collapsed)) #legend .coll,#app:has(#panel:not(.collapsed)) #legend .lbody{display:none}
+}

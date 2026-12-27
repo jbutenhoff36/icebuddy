@@ -11,6 +11,6 @@ export function safetyCheck() {
   if (ok) return;
   // Open with focus on the "I understand" button (autofocus), not the DNR link.
   // Hide its focus outline until someone uses the keyboard, so nothing looks highlighted.
-  d.classList.add('quietfocus'); d.showModal(); $('#safetyOk').focus();
+  d.classList.add('quietfocus'); d.showModal(); $('#safetyOk').focus({ preventScroll: true }); d.scrollTop = 0;
   d.addEventListener('keydown', () => d.classList.remove('quietfocus'), { once: true });
 }
