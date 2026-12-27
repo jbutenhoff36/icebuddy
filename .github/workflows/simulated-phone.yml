@@ -15,6 +15,7 @@ jobs:
         level: ['35', '36']
     env:
       LEVEL: ${{ matrix.level }}
+      ANDROID_AVD_HOME: /home/runner/.android/avd
       VITE_SUPABASE_URL: http://127.0.0.1:54999
       VITE_SUPABASE_ANON_KEY: test
     steps:
@@ -39,6 +40,10 @@ jobs:
         working-directory: android
       - name: Start the simulated phone
         run: |
+          mkdir -p shots $HOME/.android/avd; export ANDROID_AVD_HOME=$HOME/.android/avd
+          exec > >(tee shots/start.log) 2>&1
+          trap 'sleep 1; echo "::error::$(tail -c 1500 shots/start.log | tr "\n" "~")"; tail -c 1500 emu.log || true' ERR
+          set -x
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           B=$ANDROID_HOME/cmdline-tools/latest/bin
@@ -58,7 +63,10 @@ jobs:
           nohup node sim/server.mjs > server.log 2>&1 &
           sleep 6; timeout 1200 node sim/phone.mjs
       - if: always()
-        run: mkdir -p shots; cp emu.log server.log shots/ || true; adb logcat -d -t 1500 '*:E' > shots/logcat.txt || $ANDROID_HOME/platform-tools/adb logcat -d -t 1500 '*:E' > shots/logcat.txt || true
+        timeout-minutes: 2
+        run: |
+          mkdir -p shots; cp emu.log server.log shots/ || true
+          timeout 30 $ANDROID_HOME/platform-tools/adb logcat -d -t 1500 '*:E' > shots/logcat.txt || true
       - if: always()
         uses: actions/upload-artifact@v4
         with:
