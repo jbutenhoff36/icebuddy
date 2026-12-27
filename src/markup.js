@@ -109,9 +109,11 @@ function addLayers(before) {
   L({ id: 'mk-closed', type: 'line', filter: ['all', ['==', ['get', 'closed'], true], geomIs('LineString')],
       paint: { 'line-color': '#dc2626', 'line-width': w(1.5, 3.5), 'line-dasharray': [1, 1.5], 'line-opacity': 0.85 } });
   const ICON = { 'icon-image': ['concat', 'mk-', ['get', 'kind'], ['case', OLD, '-old', '']],
-                 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, ['case', OFFICIAL, 0.68, 0.55], 15, ['case', OFFICIAL, 1.2, 1]],
+                 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, ['case', kindIs('hazard'), 0.95, OFFICIAL, 0.68, 0.55], 15, ['case', OFFICIAL, 1.2, 1]],
                  'icon-rotation-alignment': 'viewport', 'icon-allow-overlap': true, 'icon-ignore-placement': true };
-  L({ id: 'mk-icons', type: 'symbol', filter: ['all', geomIs('Point'), kindIs('hazard', 'bridge')], layout: ICON });
+  L({ id: 'mk-icons', type: 'symbol', filter: ['all', geomIs('Point'), kindIs('hazard', 'bridge')],
+      // A hazard stands above its spot, so a report pin on the same spot never hides it.
+      layout: { ...ICON, 'icon-anchor': ['case', kindIs('hazard'), 'bottom', 'center'], 'icon-offset': ['case', kindIs('hazard'), ['literal', [0, -15]], ['literal', [0, 0]]] } });
   L({ id: 'mk-icons-line', type: 'symbol', filter: ['all', geomIs('LineString'), kindIs('bridge'), OPEN],
       layout: { ...ICON, 'symbol-placement': 'line-center' } });
   // Names along roads and trails.
@@ -123,7 +125,7 @@ function addLayers(before) {
   L({ id: 'mk-text', type: 'symbol', minzoom: 12.5, filter: ['all', ['!', geomIs('LineString')], ['has', 'name']],
       layout: { 'text-field': ['get', 'name'], 'text-size': ['interpolate', ['linear'], ['zoom'], 12.5, ['case', kindIs('hazard'), 12, 9], 13.5, ['case', kindIs('hazard'), 13, 10.5], 15.5, 14], 'text-font': FONT, 'text-max-width': 9,
                 'symbol-sort-key': ['case', kindIs('hazard'), 0, 1],
-                'text-offset': ['case', kindIs('hazard', 'bridge'), ['literal', [1.4, 0]], ['literal', [0, 0]]],
+                'text-offset': ['case', kindIs('hazard'), ['literal', [1.4, -2.2]], kindIs('bridge'), ['literal', [1.4, 0]], ['literal', [0, 0]]],
                 'text-anchor': ['case', kindIs('hazard', 'bridge'), 'left', 'center'], 'text-padding': 3 },
       paint: { 'text-color': ['case', kindIs('hazard'), '#991b1b', '#0f2533'], 'text-halo-color': '#fff', 'text-halo-width': ['case', kindIs('hazard'), 2.4, 1.6],
                'text-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13, ['case', OLD, 0.7, 1]] } });
@@ -274,9 +276,11 @@ export function hazardsOn(lakeId, [w, s, e, n]) {
   return list;
 }
 export const hazardAge = m => agoTxt(days(Date.parse(m.verified_at)));
+/** Where a hazard is: its spot, or the start of its line or outline. */
+export function hazardSpot(m) { const g = m.geojson; return g.type === 'Point' ? g.coordinates : g.type === 'LineString' ? g.coordinates[0] : g.coordinates[0][0]; }
 /** Fly to one hazard and open it. */
 export function openHazard(m) {
-  const g = m.geojson, c = g.type === 'Point' ? g.coordinates : g.type === 'LineString' ? g.coordinates[0] : g.coordinates[0][0];
+  const c = hazardSpot(m);
   map.easeTo({ center: c, zoom: Math.max(map.getZoom(), 14), duration: 900 });
   map.once('moveend', () => openPop(m, { lng: c[0], lat: c[1] }));
 }

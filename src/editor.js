@@ -15,7 +15,7 @@ const TOOLS = [
   { kind: 'trail', label: 'Snowmobile / ATV trail', short: 'Trail', shape: 'line', hint: 'Tap along the trail to add points. Drag a point to move it.' },
   { kind: 'ridge', label: 'Pressure ridge', short: 'Ridge', shape: 'line', hint: 'Tap along the ridge or heave. Drag a point to move it.' },
   { kind: 'bridge', label: 'Bridge / crossing', short: 'Bridge', shape: 'line', hint: 'Tap both ends of the bridge, or tap once for a spot.' },
-  { kind: 'hazard', label: 'Hazard', shape: 'point', hint: 'Tap the hazard. Switch to Area to outline a bigger spot.' },
+  { kind: 'hazard', label: 'Hazard', shape: 'point', hint: 'Tap the hazard. Switch to Outline for a bigger spot.' },
   { kind: 'area', label: 'Area', shape: 'poly', hint: 'Tap around the edge of the area. Fish house villages, parking, and so on.' },
   { kind: 'label', label: 'Text label', short: 'Label', shape: 'point', hint: 'Tap where the name should go.' },
   // Only offered for a recorded or imported track, which can also be saved as a road, trail or ridge.
@@ -205,7 +205,7 @@ function drawSheet() {
   const row = el('div', 'ed-row');
   if (st.kind === 'hazard' && !st.editing) {
     const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Hazard shape');
-    for (const [v, txt] of [['point', 'Spot'], ['poly', 'Area']]) {
+    for (const [v, txt] of [['point', 'Spot'], ['poly', 'Outline']]) {
       const b = el('button', null, txt); b.type = 'button'; b.setAttribute('aria-pressed', String(st.shape === v));
       b.onclick = () => { st.shape = v; st.pts = v === 'point' ? st.pts.slice(0, 1) : st.pts; st.sel = -1; store.set('hazShape', v); render(); };
       seg.append(b);
@@ -486,9 +486,9 @@ function reviewTrack(raw, from) {
   Object.assign(st, { step: 'draw', kind: 'track', shape: 'line', pts, sel: -1, gps: true, editing: null, lake: null, lakes: null });
   let w = 180, s = 90, e = -180, n = -90;
   for (const [x, y] of pts) { w = Math.min(w, x); s = Math.min(s, y); e = Math.max(e, x); n = Math.max(n, y); }
-  const top = Math.max(sheet.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top, 140) + 40;
+  const side = besideMap(), top = side ? 30 : Math.max(sheet.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top, 140) + 40;
   map.stop();
-  map.fitBounds([[w, s], [e, n]], { padding: { top, bottom: 50, left: 40, right: 70 }, maxZoom: 16, duration: 0 });
+  map.fitBounds([[w, s], [e, n]], { padding: { top, bottom: 50, left: side || 40, right: side ? 120 : 70 }, maxZoom: 16, duration: 0 });
   render();
   // Which lakes it crosses, from the lake tiles once they're drawn at the new view.
   map.once('idle', () => {
@@ -584,6 +584,8 @@ function hit(e, layer, pad = 12) {
   const p = e.point;
   return map.queryRenderedFeatures([[p.x - pad, p.y - pad], [p.x + pad, p.y + pad]], { layers: [layer] })[0] || null;
 }
+// On a sideways phone the tools stand to the left of the map. Returns the room they take there, or 0.
+const besideMap = () => matchMedia('(max-height:520px) and (min-width:761px)').matches ? sheet.offsetLeft + sheet.offsetWidth + 16 : 0;
 export function click(e) {
   if (!st) return false;
   if (justDragged) { justDragged = false; return true; }
@@ -663,8 +665,8 @@ function open(existing, suggest = false, forLake = false) {
       if (lake?.bbox) {
         const b = lake.bbox, c = map.getCenter(), inLake = c.lng > b[0] && c.lng < b[2] && c.lat > b[1] && c.lat < b[3];
         // The toolbar covers the top of the map, so the lake goes in the part below it.
-        const H = map.getContainer().clientHeight, top = Math.min(H * 0.6, sheet.offsetTop + sheet.offsetHeight + 16);
-        if (forLake || !inLake) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top, bottom: 40, left: 30, right: innerWidth > 760 ? 110 : 130 }, maxZoom: 15, duration: 900 });
+        const H = map.getContainer().clientHeight, side = besideMap(), top = side ? 24 : Math.min(H * 0.6, sheet.offsetTop + sheet.offsetHeight + 16);
+        if (forLake || !inLake) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top, bottom: 40, left: side || 30, right: side ? 150 : innerWidth > 760 ? 110 : 130 }, maxZoom: 15, duration: 900 });
       }
     }
     render(); syncButton();

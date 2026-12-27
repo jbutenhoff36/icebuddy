@@ -491,7 +491,7 @@ function draw(){
           let sw=0,s=0,sa=0;
           for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),w=pts[k][3]*g;sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
           const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
-          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.36+0.64*Math.min(1,sa*1.4)));
+          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.22+0.78*Math.min(1,sa*1.4)));
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
@@ -523,9 +523,15 @@ function draw(){
       pinsOnScreen.push([s.x,s.y,rp]);}
     ctx.globalAlpha=1;
   }
+  // Markup shows from zoom 10 in. Farther out, the picked lake still shows where its hazards are.
+  if(z<10&&selHaz.length&&selHaz[0].lake_id===selected)for(const m of selHaz){const s=map.project(markup.hazardSpot(m));drawHazard(s.x,s.y);}
   updateMode(z);
   if(popFor)placePop();
 }
+let selHaz=[];
+function drawHazard(x,y){y-=14;ctx.beginPath();ctx.moveTo(x,y-17);ctx.lineTo(x+10,y);ctx.lineTo(x-10,y);ctx.closePath();
+  ctx.lineJoin='round';ctx.lineWidth=2.5;ctx.strokeStyle='#fff';ctx.stroke();ctx.fillStyle='#dc2626';ctx.fill();
+  ctx.fillStyle='#fff';ctx.fillRect(x-1,y-11,2,5.5);ctx.fillRect(x-1,y-4,2,2);}
 map.on('render',draw);
 
 /* Thin spots: a solid dot about 25 yd across on the ground, never smaller than a few pixels, so thin ice
@@ -566,6 +572,7 @@ function search(q){
   out.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);return out.slice(0,40).map(x=>x[2]);
 }
 const count=n=>n+(n===1?' report':' reports');
+const varies=l=>l.avg!=null&&l.max-l.min>=8;
 const rangeIn=(a,b)=>fmt(a)===fmt(b)?fmt(a)+' in':`${fmt(a)}–${fmt(b)} in`;
 /* The newest reports on a lake, in its card. Each one opens its pin, so reports can be read without finding a small dot
    on the map (and with a keyboard or a screen reader). */
@@ -595,9 +602,10 @@ function hazardLine(l){
   (async()=>{
     if(!l.bbox)await loadGeom(l);
     const hs=l.bbox?await markup.hazardsOn(l.id,l.bbox):[];if(!hs.length)return;
+    if(selected===l.id){selHaz=hs;draw();}
     const names=[...new Set(hs.map(h=>h.name||'Hazard'))],m=hs[0];
     b.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>';
-    b.append(el('span',null,(hs.length>1?hs.length+' hazards marked: ':'Hazard marked: ')+names.slice(0,2).join(', ')+(names.length>2?' and more':'')),el('small',null,markup.hazardAge(m)));
+    b.append(el('span',null,(hs.length>1?hs.length+' hazards marked: ':'Hazard marked: ')+names.slice(0,2).join(', ')+(names.length>2?' and more':'')),el('small',null,markup.hazardAge(m)+' ›'));b.title='Show it on the map';
     b.addEventListener('click',ev=>{ev.stopPropagation();foldForPin();markup.openHazard(m);});
     b.hidden=false;
   })().catch(()=>{});
@@ -608,17 +616,19 @@ function lakeRow(l,detail){
   const on=selected===l.id,li=el('li','row'+(on?' on':''));li.dataset.id=l.id;
   const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):iceCSS(l.avg);
   const avg=el('span','avg');
-  if(l.avg!=null){avg.textContent=fmt(l.avg);avg.append(el('small',null,'in avg'));}
+  // When reports are far apart, one average would hide the thin ones, so the range takes its place.
+  const vary=varies(l);
+  if(l.avg!=null){avg.textContent=vary?rangeIn(l.min,l.max).slice(0,-3):fmt(l.avg);avg.append(el('small',null,vary?'in':'in avg'));}
   // Each part stays whole, so a long line breaks between them and never inside "2 h ago".
   const meta=el('span','meta');
-  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
+  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,vary?`avg ${fmt(l.avg)} in`:rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
     .forEach((t,i,a)=>meta.append(el('span','part',t+(i<a.length-1?' ·':'')),' '));
   const flags=el('span','flags');
-  if(l.avg!=null&&l.max-l.min>=8)flags.append(el('span','flag vary','Varies a lot'));
+  if(vary)flags.append(el('span','flag vary','Varies a lot'));
   if(isStale(l)&&l.avg!=null)flags.append(el('span','flag','Old report'));
   // The name is a real button, so the list works by keyboard and screen reader; tapping anywhere on the row works too.
   const nm=el('button','nm',label(l));nm.type='button';if(on)nm.setAttribute('aria-current','true');
-  nm.setAttribute('aria-label',label(l)+(l.county?', '+l.county+' County':'')+(l.avg==null?', '+nil:`, about ${fmt(l.avg)} inches, ${count(l.n)}, newest ${ago(l.newest)}`));
+  nm.setAttribute('aria-label',label(l)+(l.county?', '+l.county+' County':'')+(l.avg==null?', '+nil:`, ${vary?`reports vary a lot, ${fmt(l.min)} to ${fmt(l.max)} inches`:`about ${fmt(l.avg)} inches`}, ${count(l.n)}, newest ${ago(l.newest)}`));
   avg.setAttribute('aria-hidden','true');
   li.append(sw,nm,avg,meta,flags);
   if(detail){
@@ -924,7 +934,10 @@ document.querySelectorAll('#fcPreset button').forEach(b=>b.addEventListener('cli
 
 /* ---------- map interaction ---------- */
 const pop=$('#pop');let popFor=null;
-function placePop(){const s=map.project([popFor.lon,popFor.lat]);pop.style.left=s.x+'px';pop.style.top=s.y+'px';}
+let popH=0,popTop=16;
+if(window.ResizeObserver)new ResizeObserver(()=>{popH=pop.offsetHeight;popTop=Math.max(8,$('#zoom').offsetTop);if(popFor)placePop();}).observe(pop);
+// Over its pin, but never past the top of the screen: on a sideways phone it slides down over the pin instead.
+function placePop(){const s=map.project([popFor.lon,popFor.lat]);pop.style.left=s.x+'px';pop.style.top=(s.y>0&&s.y<H?Math.max(s.y,Math.min(popH+14+popTop,H+6)):s.y)+'px';}
 function showPop(r,focus=true){popFor=r;pop.replaceChildren();
   pop.setAttribute('role','group');pop.setAttribute('aria-label',`Ice report: ${fmt(r.inches)} inches on ${label(lakeInfo(r.lake))}`);
   const x=el('button','x','×');x.setAttribute('aria-label','Close');x.onclick=()=>{hidePop();unfoldAfterPin();giveBack();};
@@ -1359,17 +1372,17 @@ async function sendQueued(asked=false){
 window.addEventListener('online',()=>{sendQueued();refresh();});
 window.addEventListener('offline',()=>refresh());
 /* One look before it goes public: a glove can turn 6 into 60 or land on the wrong lake. */
-function checkPost(l,f){
+function checkPost(l,f,where){
   const d=$('#postDlg'),ice={clear:'clear ice',white:'white / snow ice',mixed:'clear under white'}[f.ice];
   $('#postTitle').textContent=`Post ${fmt(f.inches)} in on ${label(l)}?`;
-  $('#postWhat').textContent=[ice,f.snow_inches!=null&&(f.snow_inches?fmt(f.snow_inches)+' in snow on top':'no snow'),f.note&&`“${f.note}”`,photoBlob&&'with your photo'].filter(Boolean).join(' · ')||'Everyone can see it on the map. You can edit or delete it later.';
+  $('#postWhat').textContent=[`At ${where||'your spot'}`,l.county&&l.county+' County',ice||'ice type not given',f.snow_inches==null?'snow not given':f.snow_inches?fmt(f.snow_inches)+' in snow on top':'no snow',f.note&&`“${f.note}”`,photoBlob&&'with your photo'].filter(Boolean).join(' · ');
   $('#postWhen').value='0';$('#toast').hidden=true;
   return new Promise(res=>{let ok=null;$('#postGo').onclick=()=>{ok=+$('#postWhen').value;d.close();};
     d.addEventListener('close',()=>res(ok),{once:true});d.showModal();});
 }
-async function submitReading(l,lon,lat){
+async function submitReading(l,lon,lat,where){
   const f=readForm();if(!f)return false;
-  const hrs=await checkPost(l,f);
+  const hrs=await checkPost(l,f,where);
   if(hrs==null){setAdding(false);return false;}
   toast('Saving…',30000);
   const it={id:newId(),user:user.id,lake:l.id,name:label(l),f,lon,lat,at:Date.now()-hrs*3600e3,made:Date.now(),photo:photoBlob};
@@ -1417,7 +1430,7 @@ $('#gpsBtn').addEventListener('click',async()=>{
     if(c.accuracy>75){toast(`GPS is only good to about ${Math.round(c.accuracy)} m right now. Wait a moment and try again, or pick the spot on the map.`,6000);return;}
     const l=await lakeHere(c.longitude,c.latitude);
     if(!l){toast(`You don't seem to be on a lake (GPS ±${Math.round(c.accuracy)} m). Reports can only go on the ice.`,5000);return;}
-    await submitReading(l,c.longitude,c.latitude);
+    await submitReading(l,c.longitude,c.latitude,'your GPS spot');
   }catch(e){e.message?toast(e.message,4500):$('#toast').hidden=true;}
   finally{b.disabled=false;}
 });
@@ -1432,7 +1445,7 @@ map.on('click',async e=>{
     const l=lakeInfo(f.properties.id,f.properties);
     await loadGeom(l);
     if(l.geom&&!inLake(l,ll.lng,ll.lat)){toast(`That spot is right on the ${label(l)} shoreline. Tap a little farther out.`);return;}
-    await submitReading(l,ll.lng,ll.lat);
+    await submitReading(l,ll.lng,ll.lat,'the spot you tapped');
     return;
   }
   if(pinAlpha(map.getZoom())>0.3){let best=null,bd=e.originalEvent?.pointerType==='mouse'||matchMedia('(pointer:fine)').matches?18*18:26*26;
@@ -1665,7 +1678,7 @@ map.on('mousemove',e=>{
   map.getCanvas().style.cursor=adding?'':f?'pointer':'';
   if(!f||matchMedia('(hover: none)').matches){tip.hidden=true;return;}
   const l=lakes.get(f.properties.id)||INDEX.get(f.properties.id)||{name:f.properties.name,acres:f.properties.acres};
-  tip.replaceChildren(el('b',null,label(l)),el('span',null,' · '+[l.county,acresTxt(l.acres)].filter(Boolean).join(' · ')+(l.avg!=null?` · ${fmt(l.avg)} in avg`:'')));
+  tip.replaceChildren(el('b',null,label(l)),el('span',null,' · '+[l.county,acresTxt(l.acres)].filter(Boolean).join(' · ')+(l.avg==null?'':varies(l)?` · ${rangeIn(l.min,l.max)}, varies a lot`:` · ${fmt(l.avg)} in avg`)));
   tip.style.left=e.point.x+'px';tip.style.top=e.point.y+'px';tip.hidden=false;
 });
 map.getCanvas().addEventListener('mouseleave',()=>tip.hidden=true);
