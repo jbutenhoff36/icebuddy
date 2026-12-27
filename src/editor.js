@@ -149,7 +149,7 @@ function btn(text, cls, on) { const b = el('button', 'btn ' + (cls || ''), text)
 function sheetHead(title, sub) {
   const h = el('div', 'ed-head');
   const t = el('div', 'ed-title'); t.append(el('b', null, title)); if (sub) t.append(el('span', null, sub));
-  const x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Stop marking up'); x.onclick = () => close();
+  const x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Stop marking up'); x.onclick = () => tryClose();
   h.append(t, x); return h;
 }
 function drawPick() { stopRec(); Object.assign(st, { step: 'pick', kind: null, pts: [], sel: -1, lake: null, lakes: null, gps: false, editing: null }); render(); drawSheet(); }
@@ -211,7 +211,7 @@ function drawSheet() {
     }
     row.append(seg);
   }
-  if (st.sel >= 0) row.append(btn('Delete point', '', () => { st.pts.splice(st.sel, 1); st.sel = -1; render(); }));
+  if (st.sel >= 0 && st.shape !== 'point') row.append(btn('Delete point', '', () => { st.pts.splice(st.sel, 1); st.sel = -1; render(); }));
   else if (st.pts.length && st.shape !== 'point' && !st.gps) row.append(btn('Undo', '', () => { st.pts.pop(); render(); }));
   row.append(el('span', 'grow'));
   if (st.editing) row.append(btn('Cancel', '', () => close()));
@@ -589,6 +589,9 @@ export function click(e) {
   const ll = [e.lngLat.lng, e.lngLat.lat];
   // Too far out to place things accurately: zoom in on that spot first.
   if (map.getZoom() < 12.5) {
+    // A tap well away from any lake would only zoom in on empty land.
+    const { x, y } = e.point, near = [[x - 14, y - 14], [x + 14, y + 14]];
+    if (map.getLayer('water') && !map.queryRenderedFeatures(near, { layers: ['water'] }).length) { o.toast('That spot is on land. Tap the lake.'); return true; }
     map.easeTo({ center: e.lngLat, zoom: 14, duration: 700 });
     o.toast('Zoomed in so you can place it exactly. Now tap again.');
     return true;
@@ -664,6 +667,19 @@ function open(existing, suggest = false, forLake = false) {
     render(); syncButton();
     o.onOpen?.();
   });
+}
+/* Closing with something drawn throws it away, so the first try says so and the second one does it.
+   (A GPS recording is kept on the phone, so it never asks.) */
+let sureUntil = 0;
+export function tryClose() {
+  const drawn = st && st.step !== 'rec' && !st.editing && st.pts.length > 0;
+  if (drawn && Date.now() > sureUntil) {
+    sureUntil = Date.now() + 5000;
+    o.toast('This isn’t saved yet. Close again to throw it away.', 5000);
+    return;
+  }
+  sureUntil = 0;
+  close();
 }
 export function close() {
   if (!st) return;
@@ -776,7 +792,7 @@ export function init(m, sb, options) {
   fab.onclick = () => open();
   document.addEventListener('keydown', e => {
     if (!st || e.target.closest('input,select,textarea')) return;
-    if (e.key === 'Escape') { if (st.sel >= 0) { st.sel = -1; render(); } else close(); }
+    if (e.key === 'Escape') { if (st.sel >= 0) { st.sel = -1; render(); } else tryClose(); }
     if ((e.key === 'Backspace' || e.key === 'Delete') && st.step === 'draw' && st.sel >= 0) { st.pts.splice(st.sel, 1); st.sel = -1; render(); }
     if (e.key === 'z' && (e.ctrlKey || e.metaKey) && st.step === 'draw') { st.pts.pop(); render(); }
   });

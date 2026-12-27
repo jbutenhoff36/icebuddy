@@ -79,8 +79,8 @@
 .detail h2{grid-column:1/-1;margin:4px 0 -4px;font-size:13px;font-weight:600;color:var(--ink-2)}
 
 /* Reports waiting for signal. */
-#queued{margin:0;padding:8px 12px;border-radius:9px;background:var(--caution-bg);color:var(--caution-ink);font-size:13px;line-height:1.4}
-#panel.min #queued{display:none}
+#queued,#offNote{margin:0;padding:8px 12px;border-radius:9px;background:var(--caution-bg);color:var(--caution-ink);font-size:13px;line-height:1.4}
+#panel.min :is(#queued,#offNote){display:none}
 
 /* Phones: 16px text in boxes, so the page doesn't zoom in when you tap one. */
 @media (max-width:760px),(pointer:coarse){
