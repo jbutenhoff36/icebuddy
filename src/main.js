@@ -475,6 +475,7 @@ function draw(){
   const visible=reported().filter(l=>l.geom&&!(l.bbox[2]<vb.getWest()||l.bbox[0]>vb.getEast()||l.bbox[3]<vb.getSouth()||l.bbox[1]>vb.getNorth()));
   if(ba>0.01){
     for(const l of visible){
+      if(varies(l)&&pa<=0.01)continue;
       // All four corners, so the box still covers the lake when the map is tilted in 3D.
       const cs=[[0,3],[2,3],[0,1],[2,1]].map(([i,j])=>map.project([l.bbox[i],l.bbox[j]])),xs=cs.map(p=>p.x),ys=cs.map(p=>p.y);
       const x0=Math.max(0,Math.floor(Math.min(...xs))),y0=Math.max(0,Math.floor(Math.min(...ys))),x1=Math.min(W,Math.ceil(Math.max(...xs))),y1=Math.min(H,Math.ceil(Math.max(...ys)));
@@ -498,7 +499,8 @@ function draw(){
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
-      ctx.globalAlpha=ba;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+      // Where reports disagree, the glow waits for the pins that explain it, so good ice never seems to surround a hazard.
+      ctx.globalAlpha=varies(l)?ba*pa:ba;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
       ctx.drawImage(off,0,0,gw,gh,x0,y0,gw*cell,gh*cell);
       ctx.restore();
     }
