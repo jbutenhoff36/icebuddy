@@ -87,6 +87,10 @@ function lakeInfo(id,props){
   lakes.set(id,l);return l;
 }
 const label=l=>l.name||'Unnamed lake';
+// Many Minnesota lakes share a name (Mud Lake: 175 of them), so those rows say the county too,
+// unless this is the big one everyone means, at least 5 times the size of the next.
+const nameAcres=new Map();for(const l of INDEX.values())if(l.name)(nameAcres.get(l.name)||nameAcres.set(l.name,[]).get(l.name)).push(l.acres||0);
+const sharedName=l=>{const a=nameAcres.get(l.name);return a?.length>1&&a.some((x,i)=>x*5>(l.acres||0)&&i!==a.indexOf(l.acres||0));};
 const geomWait=new Map();
 function fillBox(l){
   if(!l.bbox){let b=[180,90,-180,-90];for(const p of l.geom)for(const [x,y] of p[0]){b=[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],x),Math.max(b[3],y)];}l.bbox=b;}
@@ -120,6 +124,8 @@ const live=()=>['now','day','week','all'].includes(range.mode);
 // In a past range, ages count back from the newest report in it, so the map shades it like it looked that day.
 let histRef=0;
 const refT=()=>isHist()?histRef:Date.now();
+// Older than 4 days, also when picked dates run up to today. Past dates are history, so nothing in them counts as old.
+const isStale=l=>range.to>=dayStart(Date.now())&&l.newest+(refT()?(Date.now()-refT())/3.6e6:0)>96;
 const dayStart=d=>{const x=new Date(d);x.setHours(0,0,0,0);return x.getTime();};
 const ymd=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const parseYmd=v=>{const [y,m,d]=v.split('-').map(Number);return new Date(y,m-1,d).getTime();};
@@ -277,7 +283,7 @@ function spotOf(r){
   const n=1+near.filter(o=>Math.abs(o.ageH-r.ageH)<=72&&Math.abs(o.inches-r.inches)<=AGREE(r.inches)).length;
   const over=near.filter(o=>o.ageH<r.ageH&&o.inches>=r.inches+AGREE(r.inches)).length,need=Math.min(3,n);
   const a=Math.exp(-r.ageH/(n>=3?72:24))*(over>=need?0.12:1-0.6*over/need);
-  return {r,n,a};
+  return {r,n,a,clear:over>=need};
 }
 stats();
 const reported=()=>[...lakes.values()].filter(l=>l.avg!=null);
@@ -300,7 +306,7 @@ function noMap(){const b=$('#loading .bar');if(b)b.hidden=true;$('#loading b').t
   $('#ltxt').textContent='IceBuddy needs WebGL, which is turned off or blocked here. Try updating your browser, turning on hardware acceleration in its settings, or opening IceBuddy in Chrome or Safari.';}
 section($('#legendBtn'),$('#legend'),'legend',!matchMedia('(max-width:760px),(max-height:520px)').matches);   // first, so the map fits below the key as it will stand
 const map=(()=>{try{return new maplibregl.Map({container:'map',attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
-  bounds:innerHeight<=700&&!wide()?[[-97.3,45.1],[-89.45,49.4]]:MN,fitBoundsOptions:{padding:{top:wide()?60:innerHeight<=700?40:Math.max(64,$('#legend').getBoundingClientRect().bottom+14),bottom:wide()?60:innerHeight*(innerHeight<=640?0.63:0.53),left:wide()?420:20,right:wide()?(innerHeight<=520?170:innerWidth<=1000?80:260):20}},
+  bounds:innerHeight<=700&&!wide()?[[-97.3,45.1],[-89.45,49.4]]:MN,fitBoundsOptions:{padding:{top:wide()?60:innerHeight<=700?40:Math.max(64,$('#legend').getBoundingClientRect().bottom+14),bottom:wide()?60:innerHeight*(innerHeight<=640?0.63:0.53),left:wide()?(innerWidth<=1000?366:420):20,right:wide()?(innerHeight<=520?170:innerWidth<=1000?64:260):20}},
   maxBounds:[[-140,5],[-45,68]],minZoom:4,maxZoom:15.5,
   style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':css('--land')}}]}});}
   catch(e){noMap();throw e;}})();
@@ -503,14 +509,17 @@ function draw(){
     ctx.font='700 12px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
     const ids=new Set(visible.map(l=>l.id));
     // Oldest first, so the newest pins sit on top. Pins that newer reports have replaced shrink and fade.
-    for(let i=reports.length-1;i>=0;i--){const rp=reports[i];if(!ids.has(rp.lake)||!shown(rp))continue;
+    // Thin ice that nothing nearby has cleared goes last, at full size and strength with its number, so it is never the faintest pin.
+    const thin=new Set(spots.filter(sp=>!sp.clear).map(sp=>sp.r));
+    const order=[...reports].reverse().sort((a,b)=>thin.has(a)-thin.has(b));
+    for(const rp of order){if(!ids.has(rp.lake)||!shown(rp))continue;
       const s=map.project([rp.lon,rp.lat]);if(s.x<-20||s.y<-20||s.x>W+20||s.y>H+20)continue;
-      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden',f=fresh(rp),rr=r*(0.6+0.4*f);
-      ctx.globalAlpha=pa*(0.25+0.75*Math.min(f,0.3+0.7*recency(rp.ageH)))*(weak?0.7:1);
+      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden',f=fresh(rp),bold=thin.has(rp),rr=bold?Math.max(r,12):r*(0.6+0.4*f);
+      ctx.globalAlpha=bold?pa:pa*(0.25+0.75*Math.min(f,0.3+0.7*recency(rp.ageH)))*(weak?0.7:1);
       ctx.beginPath();ctx.arc(s.x,s.y,rr+1.5,0,Math.PI*2);ctx.fillStyle='rgba(10,20,28,.45)';ctx.fill();
       ctx.beginPath();ctx.arc(s.x,s.y,rr,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();
       if(weak){ctx.save();ctx.setLineDash([3,2.5]);ctx.strokeStyle='#f5a524';ctx.stroke();ctx.restore();}else ctx.stroke();
-      if(big&&rr>=10){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
+      if((big||bold)&&rr>=10){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
       pinsOnScreen.push([s.x,s.y,rp]);}
     ctx.globalAlpha=1;
   }
@@ -600,11 +609,13 @@ function lakeRow(l,detail){
   const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):iceCSS(l.avg);
   const avg=el('span','avg');
   if(l.avg!=null){avg.textContent=fmt(l.avg);avg.append(el('small',null,'in avg'));}
-  const meta=el('span','meta',l.avg==null?[l.county,acresTxt(l.acres),nil].filter(Boolean).join(' · ')
-    :`${rangeIn(l.min,l.max)} · ${count(l.n)} · ${ago(l.newest)}`);
+  // Each part stays whole, so a long line breaks between them and never inside "2 h ago".
+  const meta=el('span','meta');
+  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
+    .forEach((t,i,a)=>meta.append(el('span','part',t+(i<a.length-1?' ·':'')),' '));
   const flags=el('span','flags');
   if(l.avg!=null&&l.max-l.min>=8)flags.append(el('span','flag vary','Varies a lot'));
-  if(!isHist()&&l.avg!=null&&l.newest>96)flags.append(el('span','flag','Old report'));
+  if(isStale(l)&&l.avg!=null)flags.append(el('span','flag','Old report'));
   // The name is a real button, so the list works by keyboard and screen reader; tapping anywhere on the row works too.
   const nm=el('button','nm',label(l));nm.type='button';if(on)nm.setAttribute('aria-current','true');
   nm.setAttribute('aria-label',label(l)+(l.county?', '+l.county+' County':'')+(l.avg==null?', '+nil:`, about ${fmt(l.avg)} inches, ${count(l.n)}, newest ${ago(l.newest)}`));
@@ -655,7 +666,7 @@ function renderList(){
     for(const ix of hits)ul.append(lakeRow(lakes.get(ix.id)||ix,selected===ix.id));
     return;
   }
-  const sortBy=$('#sort').value,stale=l=>!isHist()&&l.newest>96;
+  const sortBy=$('#sort').value,stale=isStale;
   const key={thick:l=>-l.avg,thin:l=>l.avg,recent:l=>l.newest,count:l=>-l.n}[sortBy];
   const ls=reported().sort((a,b)=>{
     if(sortBy==='az')return label(a).localeCompare(label(b));
@@ -1005,7 +1016,7 @@ initShare(toast);
 let adding=false;
 /* Longer messages stay up longer. They're read out through #live, which is always on the page: a screen reader can miss
    a message box that appears together with its text. */
-function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false;
+function toast(msg,ms=3200){const t=$('#toast');if(!msg){clearTimeout(toast.t);t.hidden=true;return;}t.textContent=msg;t.hidden=false;
   // A popover sits on top of an open dialog too. Reopening it moves it above one that opened since.
   if(t.showPopover)try{t.hidePopover();t.showPopover();}catch(e){}
   clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,Math.max(ms,msg.length*60));say(msg);}
@@ -1140,6 +1151,11 @@ supabase.auth.onAuthStateChange((ev,session)=>{
 /* ---------- location (asks every time until it's allowed) ---------- */
 function locSteps(){
   const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua),android=/Android/.test(ua);
+  // In the phone apps there is no address bar, so point at the app's own switch.
+  if(native.isNative&&ios)return ['Open the <b>Settings</b> app and find <b>IceBuddy</b> in the app list.','Tap <b>Location</b> and choose <b>While Using the App</b>.',
+    'If Location isn’t listed, check <b>Privacy &amp; Security → Location Services</b> is on. Then come back and tap <b>Try again</b>.'];
+  if(native.isNative)return ['Open your phone’s <b>Settings</b>, then <b>Location</b>, and make sure it is on.',
+    'Under <b>Apps → IceBuddy → Permissions → Location</b>, choose <b>Allow only while using the app</b>.','Come back here and tap <b>Try again</b>.'];
   if(ios)return ['Open the <b>Settings</b> app, then <b>Privacy &amp; Security → Location Services</b>. Make sure it is on.',
     'Scroll to <b>Safari Websites</b> and choose <b>While Using the App</b>.',
     'Back in IceBuddy, tap <b>aA</b> in the address bar → <b>Website Settings → Location → Allow</b>, then <b>Try again</b>.'];
@@ -1150,7 +1166,7 @@ function locSteps(){
 }
 let locWaiter=null;
 function showLocHelp(denied){
-  $('#locWhy').textContent=denied?'Location is blocked for IceBuddy. Phones don’t let a website open their settings for you, so here is where to turn it on:'
+  $('#locWhy').textContent=denied?(native.isNative?'Location is off for IceBuddy, or off on this phone. Here is where to turn it on:':'Location is blocked for IceBuddy. Phones don’t let a website open their settings for you, so here is where to turn it on:')
     :'IceBuddy needs your location to show where you are and drop a report where you’re standing. It’s only used when you tap a location button.';
   $('#locSteps').innerHTML=denied?locSteps().map(t=>`<li>${t}</li>`).join(''):'';
   if(!$('#locDlg').open)$('#locDlg').showModal();
@@ -1442,7 +1458,7 @@ function openFlag(kind,target,nameOf){
   needUser('Sign in to report a post',()=>{
     flagFor={kind,target,nameOf};
     const box=$('#flagReasons');box.replaceChildren();
-    const opts=[...REASONS[kind]];if(nameOf)opts.push(['name','The person’s name is offensive']);
+    const opts=[...REASONS[kind]];if(nameOf)opts.splice(-1,0,['name','The person’s name is offensive']);   // before "Something else"
     opts.forEach(([v,t],i)=>{const lab=el('label','reason');const inp=document.createElement('input');inp.type='radio';inp.name='flagReason';inp.value=v;if(!i)inp.checked=true;lab.append(inp,' '+t);box.append(lab);});
     $('#flagNote').value='';$('#flagMsg').textContent='';$('#flagSend').disabled=false;
     $('#flagDlg').showModal();

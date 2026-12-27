@@ -336,7 +336,9 @@ body.adding #rp.peek{display:none}
 .mkkey .sw.road{background:#fff;box-shadow:0 0 0 2px #0f3b57}
 .mkkey .sw.trail{background:repeating-linear-gradient(90deg,#f97316 0 5px,transparent 5px 8px)}
 .mkkey .sw.ridge{background:repeating-linear-gradient(135deg,#dc2626 0 2px,transparent 2px 5px);height:8px}
-.mkkey .sw.haz{width:10px;height:10px;border-radius:2px;background:#dc2626}
+.mkkey .sw.haz{width:0;height:0;border-radius:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:12px solid #dc2626;margin:0 2px}
+.mkkey .sw.bridge{background:#a16207;height:8px;border-radius:2px}
+.mkkey .sw.area{height:11px;box-sizing:border-box;border:2px dashed #0ea5e9;background:rgba(56,189,248,.18)}
 .mkkey .sw.old{background:repeating-linear-gradient(90deg,#9ca3af 0 5px,transparent 5px 8px)}
 
 /* markup editor (step 2) */
