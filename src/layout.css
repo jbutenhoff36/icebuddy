@@ -101,7 +101,7 @@ body.editing #zoom #theme{display:none}
 @media (max-width:760px){
   /* Header: IceBuddy on the list, "All lakes" in its place on a lake's card, so the card keeps its height for the lake. */
   .brand .chip{display:none}
-  .brand .backlink{margin:0 0 0 -8px}
+  .brand .backlink{margin:0 auto 0 -8px}
   #panel.collapsed:not(.min) .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   /* How many lakes: said to screen readers, shown while searching. The space goes to one more lake. */
   #panel:not(.searching) #count{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -152,7 +152,7 @@ body.editing #zoom #theme{display:none}
   #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #zoom,#app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #mode{display:none}
   .brand .chip{display:none}
   .brand{flex-wrap:nowrap!important}
-  .brand .backlink{order:0!important;margin:0 0 0 -8px!important}
+  .brand .backlink{order:0!important;margin:0 auto 0 -8px!important}
   #panel.collapsed:not(.min) .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
 /* A phone on its side: one short header row, short credits, and sheets beside the list instead of over it. */
@@ -164,6 +164,7 @@ body.editing #zoom #theme{display:none}
 }
 @media (min-width:761px){
   #panel.collapsed:not(.min) .brand{flex-wrap:wrap}
+  #panel.collapsed:not(.min) .wordmark,#panel.min .wordmark{margin-right:auto}
   .brand .backlink{order:9;margin:-2px 0 -4px -8px}
   #ed{width:min(760px,calc(100% - 150px))}
   .ed-kinds{flex-wrap:nowrap}
