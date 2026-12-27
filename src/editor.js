@@ -598,6 +598,7 @@ export function click(e) {
     o.toast('Zoomed in so you can place it exactly. Now tap again.');
     return true;
   }
+  o.toast('');
   const v = hit(e, 'ed-vtx');
   if (v) { const i = v.properties.i; st.sel = st.sel === i ? -1 : i; render(); return true; }
   const mid = hit(e, 'ed-mid', 10);
