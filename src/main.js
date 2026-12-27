@@ -125,7 +125,8 @@ const live=()=>['now','day','week','all'].includes(range.mode);
 let histRef=0;
 const refT=()=>isHist()?histRef:Date.now();
 // Older than 4 days, also when picked dates run up to today. Past dates are history, so nothing in them counts as old.
-const isStale=l=>range.to>=dayStart(Date.now())&&l.newest+(refT()?(Date.now()-refT())/3.6e6:0)>96;
+const trueAge=l=>l.newest+(refT()?(Date.now()-refT())/3.6e6:0);   // hours since the newest report, also in past dates
+const isStale=l=>range.to>=dayStart(Date.now())&&trueAge(l)>96;
 const dayStart=d=>{const x=new Date(d);x.setHours(0,0,0,0);return x.getTime();};
 const ymd=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const parseYmd=v=>{const [y,m,d]=v.split('-').map(Number);return new Date(y,m-1,d).getTime();};
@@ -840,6 +841,8 @@ function step(h,T,a){if(isNaN(T))return h;if(T<32){const fdd=32-T;return Math.sq
 function series(h0,a){const out=[h0];let h=h0;for(const T of fcTemps){h=step(h,T,a);out.push(h);}return out;}
 const inch=v=>fmt(v)+(fmt(v)==='1'?' inch':' inches');
 function runForecast(){
+  const blank=!Number.isFinite(parseFloat($('#fcStart').value));$('#fcChart').toggleAttribute('hidden',blank);
+  if(blank){$('#fcEnd').textContent='—';$('#fcEnd').classList.remove('icev');$('#fcEndTxt').replaceChildren(el('span',null,'Enter today’s ice to see the estimate.'));return;}
   const h0=Math.min(60,Math.max(0,parseFloat($('#fcStart').value)||0)),a=ALPHA[fcSnow];
   const mid=series(h0,a),lo=series(h0,Math.max(0.2,a-0.15)),hi=series(h0,a+0.15);
   const end=mid[7];$('#fcEnd').textContent=fmt(end)+' in';$('#fcEnd').classList.add('icev');$('#fcEnd').style.setProperty('--sw',iceCSS(end));
@@ -893,8 +896,12 @@ async function loadNws(l){
 }
 function openForecast(l){
   fcLakeRef=l;$('#fcLake').textContent=label(l)+(l.county?' · '+l.county+' County':'');
-  $('#fcStart').value=l.avg==null?4:fmt(varies(l)?l.min:l.avg);
-  if(varies(l))$('#fcLake').textContent+=`. Reports here run from ${rangeIn(l.min,l.max)}, so this starts at the thinnest.`;
+  // Only a recent report can stand in for today's ice. Otherwise the box waits for a measurement.
+  const age=l.avg==null?Infinity:trueAge(l),fresh30=age<=720;
+  $('#fcStart').value=fresh30?fmt(varies(l)?l.min:l.avg):'';$('#fcStart').placeholder='?';
+  $('#fcLake').textContent+=!fresh30?'. No recent report here, so enter the ice you measured.'
+    :(varies(l)?`. Reports here run from ${rangeIn(l.min,l.max)}, so this starts at the thinnest.`:'. This starts at the lake’s average.')
+      +(age>96?` The newest report is ${Math.floor(age/24)} days old, so check today’s ice.`:'');
   fcTemps=PRESETS.normal.slice();markPreset('normal');buildDays();runForecast();$('#fc').hidden=false;focusTitle('#fcTitle');
   loadNws(l);tips.show('calc',tipHost('calc'));
   if(!wide())collapse(true,false);
