@@ -1,0 +1,159 @@
+/* Layout pass, loaded last. Sizes and spacing for each screen as a phone or a browser window really shows it:
+   nothing doubled up, nothing hidden behind something else, and buttons that line up. */
+:root{--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
+
+/* Buttons: words in the middle, side by side pairs the same width. */
+.btn{justify-content:center;text-align:center}
+.btns.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btns.two .btn{width:100%;line-height:1.25;min-height:48px;padding:6px 10px}
+.dlg .btns{margin-top:16px}
+.dlg .btns+.btns{margin-top:8px}
+
+/* ---- the lake list ---- */
+#panel.searching .sortrow,#panel.searching .drange{display:none}
+.flag{text-transform:none;letter-spacing:0;padding:2px 8px}
+.flag.vary{color:var(--caution-ink);background:var(--caution-bg);border-color:transparent}
+.flags:empty{display:none}
+
+/* ---- the lake card ---- */
+.row.on .detail{grid-column:1/-1;margin-top:10px;padding-top:12px;gap:12px 8px}
+#panel.collapsed .row.on{background:none;border-color:transparent;padding:4px 10px 12px;cursor:default}
+#panel.collapsed .row.on:hover{background:none}
+.row.on .nm{white-space:normal;font-size:18px;line-height:1.25}
+.row.on .avg{font-size:26px}
+.acts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0}
+.acts .btn.primary{grid-column:1/-1}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:62px;padding:8px 4px;border:1px solid var(--ctl-line);border-radius:10px;background:var(--panel-solid);color:var(--ink);font-size:12px;font-weight:500;line-height:1.2;text-align:center;cursor:pointer}
+.tile svg{color:var(--accent);flex:none}
+.tile:hover{background:var(--hover)}
+.detail h2{margin:4px 0 -8px}
+.detail p{font-size:13px}
+.detail .safewarn,.detail .depthline{margin:0}
+.depthline .link{display:inline;min-height:0;padding:4px 0;font-size:inherit}
+
+/* ---- report and forecast sheets ---- */
+/* The × stays in reach while a long sheet scrolls under it. */
+#fc>.x,#rp>.x,.dlg>.x,#authDlg>.x{position:sticky;top:-18px;right:auto;z-index:3;border-radius:50%;background:var(--panel-solid)}
+#fc>.x,#rp>.x{top:-14px;flex:none;align-self:flex-end;margin:-14px -14px -42px 0}
+.dlg>.x,#authDlg>.x{float:right;margin:-18px -18px -10px 4px}
+#fc h2,#rp h2{padding-right:36px;font-size:20px}
+#fc .sub,#rp .sub{font-size:13px;line-height:1.4}
+#rp{gap:14px}
+#rp .fields{gap:12px;align-items:end}
+#rp .fields .num{width:76px}
+#rp .safewarn{margin:0}
+#rp .photo{gap:8px}
+#rp .photo>.btn{flex:1 1 auto}
+#postBtns{border-top:1px solid var(--rule);padding-top:12px}
+#postBtns h3{margin:0;font-size:15px;font-weight:600}
+#postBtns .sub{margin:2px 0 10px}
+.num[aria-invalid="true"]:focus-visible{outline-offset:1px;outline-color:var(--bad);box-shadow:none}
+.fsum{align-items:center;gap:14px}
+.fsum>span{display:flex;flex-direction:column;gap:2px;font-size:13px}
+.fsum>span>span:first-child{font-size:14px;font-weight:600;color:var(--ink)}
+.fsum>span>span.melt:first-child{color:var(--bad)}
+#fcPreset button{padding:4px 6px}
+#fcSrc:empty{display:none}
+/* The key is about the map; it comes back when the sheet closes. */
+#app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #legend{display:none}
+@media (min-width:761px){#fc,#rp{max-height:calc(100% - 52px)}}
+
+/* ---- dialogs ---- */
+.dlg,#authDlg{inset:calc(var(--top) + 12px) 0 calc(var(--bot) + 12px);margin:auto;max-height:calc(100dvh - var(--top) - var(--bot) - 24px);overflow:auto;overscroll-behavior:contain}
+.dlg h2,#authDlg h2{line-height:1.25;margin-bottom:8px}
+.dlg p,#authDlg p{font-size:15px}
+.dlg .sub,#authDlg .sub,.dlg .fine,#authDlg .fine,.dlg .fnote{font-size:13px}
+.dlg .msg:empty,#authDlg .msg:empty{display:none}
+.fl{font-size:13px}
+.fl input,.dlg input:not(.num):not([type=checkbox]):not([type=radio]){border-color:var(--ctl-line)}
+.fl .btn{color:var(--ink)}
+#nameDlg .msg{margin:8px 0 0}
+#safetyDlg h2{margin-bottom:10px}
+#authDlg .link{padding-left:0}
+#authDlg .alist li.empty{justify-content:flex-start;text-align:left}
+#authDlg h3{margin-top:22px}
+#authDlg #acctNameSave{flex:none}
+.rule{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;margin:14px 0 12px}
+.rule>select{width:100%}
+.rcmp{display:flex;align-items:center;gap:8px}
+.rcmp select{flex:1;min-width:0}
+#shareDlg .btns .btn svg{margin-right:0}
+
+/* ---- marking up a lake ---- */
+.ed-kinds{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+.ed-kind{flex:1 1 auto;justify-content:center;border-radius:10px}
+body.editing #zoom #theme{display:none}
+.ed-resort{min-height:32px}
+
+/* ---- messages ---- */
+#toast{margin:0;right:auto;color:var(--ink);overflow:visible}
+
+@media (max-width:760px){
+  /* Header: IceBuddy on the list, "All lakes" in its place on a lake's card, so the card keeps its height for the lake. */
+  .brand .chip{display:none}
+  .brand .backlink{margin:0 0 0 -8px}
+  #panel.collapsed:not(.min) .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  /* How many lakes: said to screen readers, shown while searching. The space goes to one more lake. */
+  #panel:not(.searching) #count{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #panel.searching #count{display:block}
+
+  /* Credits: one line right above the sheet. */
+  #attr{right:8px;padding:2px 8px;white-space:nowrap}
+  #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #attr{display:none}
+
+  #toast{left:12px;right:12px;transform:none;width:auto;top:auto;bottom:calc(max(var(--sheet-h,0px),var(--bot)) + 34px)}
+  #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #toast,body:has(dialog[open]) #toast{bottom:auto;top:calc(max(12px,var(--top) + 6px))}
+  body.adding #toast{bottom:calc(max(var(--sheet-h,0px),var(--bot)) + 34px);top:auto}
+
+  /* Tips: just above the sheet, clear of the key and the map buttons. */
+  #pageTip:not(.inline){top:auto;bottom:min(calc(var(--sheet-h,0px) + 32px),calc(100% - var(--top) - 190px));width:calc(100% - 24px);max-width:420px}
+  #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #pageTip:not(.inline){bottom:auto;top:calc(max(12px,var(--top) + 6px))}
+
+  /* Sheets end above the phone's own buttons, with the sheet's color carried on behind them, so text never scrolls under them. */
+  #fc,#rp{bottom:var(--bot);max-height:calc(82% - var(--bot));padding-bottom:16px;background:var(--panel-solid);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 calc(var(--bot) + 1px) 0 0 var(--panel-solid),var(--shadow)}
+
+  .ed-kinds{gap:8px}
+  .ed-kind{flex:1 1 calc(25% - 8px);min-width:70px;flex-direction:column;gap:6px;min-height:56px;padding:8px 4px;font-size:12px}
+  .ed-kind .sw{margin:auto 0}
+  .ed-extras .ed-row .btn{flex:1 1 auto}
+}
+/* A tall sheet reaches the key and the map buttons, so the credits line steps aside until the sheet is lower. */
+@media (max-width:760px){
+  #app:has(#panel.collapsed:not(.min),#panel.tall:not(.collapsed)) #attr{display:none}
+}
+/* Short phones: the key takes the scale's place at the top, so more of the map shows. Picked dates still show there. */
+@media (max-width:760px) and (max-height:700px){
+  #mode:not(:has(.hist:not([hidden]))){display:none}
+  #app:not(:has(#mode .hist:not([hidden]))) #legend{top:max(12px,calc(var(--top) + 4px))}
+  #zoom{top:max(12px,calc(var(--top) + 4px))}
+}
+/* A tablet, or a narrow window: the list, the scale and an open sheet sit side by side. */
+@media (min-width:761px) and (max-width:1000px){
+  #panel{width:340px}
+  #mode{left:calc(max(16px,env(safe-area-inset-left,0px)) + 352px);transform:none}
+  #attr .long{display:none}
+  #attr .short{display:inline}
+  #fc,#rp{right:max(16px,env(safe-area-inset-right,0px));width:min(380px,calc(100% - 368px - env(safe-area-inset-left,0px) - max(16px,env(safe-area-inset-right,0px))))}
+  #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #zoom,#app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #mode{display:none}
+  .brand .chip{display:none}
+  .brand{flex-wrap:nowrap!important}
+  .brand .backlink{order:0!important;margin:0 0 0 -8px!important}
+  #panel.collapsed:not(.min) .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+/* A phone on its side: one short header row, short credits, and sheets beside the list instead of over it. */
+@media (max-height:520px) and (min-width:761px){
+  #panel{top:max(8px,var(--top))}
+  #mode,#zoom{top:max(10px,calc(var(--top) + 2px))}
+  #fc,#rp{top:max(8px,var(--top));max-height:calc(100% - max(8px,var(--top)) - max(8px,var(--bot)))!important}
+  #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #attr{display:none}
+}
+@media (min-width:761px){
+  #panel.collapsed:not(.min) .brand{flex-wrap:wrap}
+  .brand .backlink{order:9;margin:-2px 0 -4px -8px}
+  #ed{width:min(760px,calc(100% - 150px))}
+  .ed-kinds{flex-wrap:nowrap}
+  .ed-kind{padding:0 8px}
+}
+@media (min-width:761px) and (max-width:900px){.ed-kind{flex:1 1 0;min-width:0;flex-direction:column;gap:6px;min-height:56px;padding:8px 4px;font-size:12px}.ed-kind .sw{margin:auto 0}}
+/* Very large text: four buttons no longer fit in a row. */
+@media (max-width:300px){.acts{grid-template-columns:1fr 1fr}}

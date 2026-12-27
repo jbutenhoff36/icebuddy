@@ -637,7 +637,7 @@ function startDrag(e) {
 
 /* ---------- open / close ---------- */
 let prevSat = false;
-function open(existing, suggest = false) {
+function open(existing, suggest = false, forLake = false) {
   o.needUser(suggest ? 'Sign in to suggest a change' : 'Sign in to mark up lakes', () => {
     markup.closePop();
     if (!st) {
@@ -656,7 +656,9 @@ function open(existing, suggest = false) {
       // Bring the lake into view. Big lakes stay zoomed out; the first tap zooms in on the spot.
       if (lake?.bbox) {
         const b = lake.bbox, c = map.getCenter(), inLake = c.lng > b[0] && c.lng < b[2] && c.lat > b[1] && c.lat < b[3];
-        if (!inLake) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 60, bottom: 260, left: 30, right: 70 }, maxZoom: 15, duration: 900 });
+        // The toolbar covers the top of the map, so the lake goes in the part below it.
+        const H = map.getContainer().clientHeight, top = Math.min(H * 0.6, sheet.offsetTop + sheet.offsetHeight + 16);
+        if (forLake || !inLake) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top, bottom: 40, left: 30, right: innerWidth > 760 ? 70 : 110 }, maxZoom: 15, duration: 900 });
       }
     }
     render(); syncButton();
@@ -688,7 +690,7 @@ function syncButton() {
   fab.setAttribute('aria-label', t); fab.title = t;
 }
 export function setLake(l) { lake = l || null; syncButton(); }
-export function openForLake(l) { if (l) lake = l; open(); }
+export function openForLake(l) { if (l) lake = l; open(null, false, true); }
 
 /* ---------- owner actions on a markup popup ---------- */
 export function ownerActions(m, box) {

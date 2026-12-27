@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>About IceBuddy and help</title>
 <meta name="description" content="How IceBuddy works: reporting ice, how reports are averaged and trusted, alerts, sharing, and adding the app to your Home Screen.">
 <link rel="icon" href="/icons/icon-192.png">
@@ -11,6 +11,10 @@
   @media (prefers-color-scheme:dark){:root{--bg:#10161c;--fg:#e6edf3;--muted:#9aa7b3;--link:#64b5f6;--warn:#3a1a12;--warnfg:#ffb59e}}
   body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
   main{max-width:680px;margin:0 auto;padding:24px 16px 48px}
+  /* Clear of the phone's clock and home bar, with a way back that doesn't depend on the browser's own button. */
+  main{padding-top:0;padding-bottom:calc(48px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .top{position:sticky;top:0;background:var(--bg);padding-top:env(safe-area-inset-top,0px);margin-bottom:8px;z-index:1}
+  .top a{display:inline-flex;align-items:center;gap:4px;min-height:48px;font-weight:600;text-decoration:none}
   h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:28px 0 6px}
   p,li{color:var(--fg)}.muted{color:var(--muted)}a{color:var(--link)}
   .warn{background:var(--warn);color:var(--warnfg);border-radius:8px;padding:14px 16px;margin:18px 0}
@@ -19,6 +23,7 @@
 </head>
 <body>
 <main>
+  <nav class="top" aria-label="IceBuddy"><a href="/"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Back to the map</a></nav>
   <h1>About IceBuddy</h1>
   <p class="muted">Free ice reports for Minnesota lakes, shared by the people who drill them.</p>
   <p>IceBuddy is a map of every Minnesota lake. Anyone can see recent ice thickness reports; signing in lets you add your own, confirm other people's, and get alerts. It's free and has no ads.</p>
@@ -32,7 +37,7 @@
     <li>Search by name, or tap a lake on the map. The lake card shows its average ice, the latest reports and the weather.</li>
     <li>Zoomed out, each lake is colored by its average. Zoom in to see the blend across the lake, then individual reports as pins.</li>
     <li>Use the dates menu above the lake list to change which reports count: the last 30 days (the default), the last 24 hours or 7 days, this winter, last winter, all dates, or dates you pick. Handy for comparing years.</li>
-    <li>A lake with no report in 4 days is marked <b>Stale</b>.</li>
+    <li>A lake with no report in 4 days is marked <b>Old report</b>, and one whose reports are 8 inches or more apart is marked <b>Varies a lot</b>.</li>
     <li>The depth button shows depth charts on lakes that have them: Minnesota DNR surveys, plus Ontario surveys on the Canadian side of border lakes and NOAA data for Lake Superior. They're old lake surveys, for reference only: water depth says nothing about ice, and they're not for navigation.</li>
   </ul>
 

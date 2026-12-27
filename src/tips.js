@@ -5,19 +5,19 @@
 
 export const PAGES = {
   map: [
-    ['Find your lake', 'Search by name at the top, or tap a lake on the map. Each lake is colored by the ice people reported there.'],
+    ['Find your lake', 'Search by name, or tap a lake on the map. Each lake is colored by the ice people reported there.'],
     ['Zoom in for details', 'Zoom in to see each report as a pin. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
   ],
   lake: [
     ['This lake’s card', 'It shows the average ice, the thinnest and thickest reports, and how many there are. The average leans toward newer and confirmed reports.'],
-    ['What you can do here', 'Report ice here, Mark up lake to draw roads and hazards, Notify me for alerts, Ice calc to estimate growth, and Share to send a link.'],
+    ['What you can do here', 'Report ice here, Mark up to draw roads and hazards, Notify me for alerts, Ice calc to estimate growth, and Share to send a link.'],
   ],
   pin: [
     ['Help others trust reports', 'Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. Use Report this for anything fake, rude or unsafe.'],
   ],
   report: [
     ['Report ice', 'Enter the inches of ice you measured. Everything else is optional. No signal? The report saves on your phone and posts when you’re back online.'],
-    ['Pick the spot', 'Tap Here, at my GPS spot when you’re on the ice, or Pick the spot on the map and tap where you measured.'],
+    ['Pick the spot', 'Tap Use my GPS when you’re on the ice, or Pick on the map and tap where you measured.'],
   ],
   markup: [
     ['Mark up the lake', 'Pick what to add: road, trail, ridge, hazard, area or label. Then tap points on the map and tap Next to name and save it.'],

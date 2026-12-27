@@ -78,7 +78,7 @@ loadColors();
 const INDEX=new Map(IDX.lakes.map(r=>[r[0],{id:r[0],name:r[1],county:r[2],center:[r[3],r[4]],bbox:r[5],acres:r[6]}]));
 // Counts come from the data so they stay right after each lake rebuild.
 $('#loading b').textContent=`Loading ${IDX.lakes.length.toLocaleString()} Minnesota lakes…`;
-$('#q').placeholder=`Search ${IDX.lakes.filter(r=>r[1]).length.toLocaleString()} named Minnesota lakes`;
+$('#q').placeholder=`Search ${IDX.lakes.filter(r=>r[1]).length.toLocaleString()} Minnesota lakes`;
 const lakes=new Map();               // lakes we know about this session (reported or selected)
 function lakeInfo(id,props){
   if(lakes.has(id))return lakes.get(id);
@@ -188,7 +188,7 @@ async function loadReports(opts={}){
   // Until they're applied, load without them and hide the video box so posting still works.
   if(error&&error.code==='42703')({data,error}=await ask(COLS+',edited_at'));
   if(error&&error.code==='42703')({data,error}=await ask(COLS));
-  $('#videoRow').hidden=!videoCol;
+  syncVideo();
   if(error){console.warn('readings',error);
     // No signal on the ice: show the last current reports this phone saw, if any.
     const saved=range.mode==='now'?offlineReports():null;
@@ -285,16 +285,20 @@ const MN=[[-97.3,43.45],[-89.45,49.4]];
    Say so plainly instead of leaving the loading bar up forever. errors.js still logs it. */
 function noMap(){const b=$('#loading .bar');if(b)b.hidden=true;$('#loading b').textContent='This browser can’t show the map';
   $('#ltxt').textContent='IceBuddy needs WebGL, which is turned off or blocked here. Try updating your browser, turning on hardware acceleration in its settings, or opening IceBuddy in Chrome or Safari.';}
+section($('#legendBtn'),$('#legend'),'legend',!matchMedia('(max-width:760px),(max-height:520px)').matches);   // first, so the map fits below the key as it will stand
 const map=(()=>{try{return new maplibregl.Map({container:'map',attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
-  bounds:MN,fitBoundsOptions:{padding:{top:wide()?60:120,bottom:wide()?60:innerHeight*0.53,left:wide()?420:20,right:wide()?260:20}},
-  maxBounds:[[-104,41],[-83,52]],minZoom:4.5,maxZoom:15.5,
+  bounds:innerHeight<=700&&!wide()?[[-97.3,45.1],[-89.45,49.4]]:MN,fitBoundsOptions:{padding:{top:wide()?60:Math.max(64,$('#legend').getBoundingClientRect().bottom+(innerHeight<=700?6:14)),bottom:wide()?60:innerHeight*(innerHeight<=640?0.63:0.53),left:wide()?420:20,right:wide()?(innerHeight<=520?170:innerWidth<=1000?80:260):20}},
+  maxBounds:[[-140,5],[-45,68]],minZoom:4,maxZoom:15.5,
   style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':css('--land')}}]}});}
   catch(e){noMap();throw e;}})();
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
 /* 2D/3D: tilt only from the button, so a two-finger swipe can't tip the map by accident. */
 const TILT=55;
-function setTilt(on){map.easeTo({pitch:on?TILT:0,duration:600});const b=$('#dimBtn');
+function setTilt(on){
+  // Tip around the middle of the map you can see, not the part under the bottom sheet, so the view doesn't slide away.
+  const H=map.getContainer().clientHeight,y=wide()?H/2:(H-($('#panel').offsetHeight||0)+(document.body.classList.contains('editing')?$('#ed').offsetHeight:0))/2;
+  map.easeTo({pitch:on?TILT:0,center:map.unproject([map.getContainer().clientWidth/2,y]),offset:[0,y-H/2],duration:600});const b=$('#dimBtn');
   b.classList.toggle('on',on);b.setAttribute('aria-label',on?'Show the map flat (2D)':'Show the map in 3D');
   b.title=on?'2D view':'3D view';b.querySelector('.dim').textContent=on?'2D':'3D';}
 $('#dimBtn').addEventListener('click',()=>setTilt(map.getPitch()<1));
@@ -561,12 +565,12 @@ function lakeRow(l,detail){
   const on=selected===l.id,li=el('li','row'+(on?' on':''));li.dataset.id=l.id;
   const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):iceCSS(l.avg);
   const avg=el('span','avg');
-  if(l.avg==null)avg.textContent='—';else{avg.textContent=fmt(l.avg);avg.append(el('small',null,'in'));}
+  if(l.avg!=null){avg.textContent=fmt(l.avg);avg.append(el('small',null,'in'));}
   const meta=el('span','meta',l.avg==null?[l.county,acresTxt(l.acres),'no reports yet'].filter(Boolean).join(' · ')
     :`${rangeIn(l.min,l.max)} · ${count(l.n)} · ${ago(l.newest)}`);
   const flags=el('span','flags');
-  if(l.avg!=null&&l.max-l.min>=8)flags.append(el('span','flag warn','Wide range'));
-  if(!isHist()&&l.avg!=null&&l.newest>96)flags.append(el('span','flag','Stale'));
+  if(l.avg!=null&&l.max-l.min>=8)flags.append(el('span','flag vary','Varies a lot'));
+  if(!isHist()&&l.avg!=null&&l.newest>96)flags.append(el('span','flag','Old report'));
   // The name is a real button, so the list works by keyboard and screen reader; tapping anywhere on the row works too.
   const nm=el('button','nm',label(l));nm.type='button';if(on)nm.setAttribute('aria-current','true');
   nm.setAttribute('aria-label',label(l)+(l.county?', '+l.county+' County':'')+(l.avg==null?', no reports yet':`, about ${fmt(l.avg)} inches, ${count(l.n)}, newest ${ago(l.newest)}`));
@@ -575,16 +579,19 @@ function lakeRow(l,detail){
   if(detail){
     const d=el('div','detail');
     const acts=el('div','acts');
-    const rb=el('button','btn primary','Report ice here');rb.addEventListener('click',ev=>{ev.stopPropagation();openReport(l);});
-    const nb=el('button','btn','Notify me');nb.addEventListener('click',ev=>{ev.stopPropagation();openAlert(l);});
-    const fb=el('button','btn','Ice calc');fb.title='Estimate how fast the ice will grow';fb.addEventListener('click',ev=>{ev.stopPropagation();openForecast(l);});
-    const mb=el('button','btn mkbtn');mb.title='Draw ice roads, trails, ridges, hazards and labels';
-    mb.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Mark up lake';
-    mb.addEventListener('click',ev=>{ev.stopPropagation();editor.openForLake(l);});
-    const sb=el('button','btn','Share');sb.title='Send a link that opens this lake';sb.addEventListener('click',ev=>{ev.stopPropagation();shareLake(l);});
-    acts.append(rb,mb,nb,fb,sb);d.append(acts);
+    const act=(name,icon,title,fn)=>{const b=el('button','tile');b.type='button';if(title)b.title=title;
+      b.innerHTML=`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
+      b.append(el('span',null,name));b.addEventListener('click',ev=>{ev.stopPropagation();fn();});return b;};
+    const rb=el('button','btn primary big','Report ice here');rb.type='button';rb.addEventListener('click',ev=>{ev.stopPropagation();openReport(l);});
+    acts.append(rb,
+      act('Notify me','<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>','',()=>openAlert(l)),
+      act('Mark up','<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>','Draw ice roads, trails, ridges, hazards and labels',()=>editor.openForLake(l)),
+      act('Ice calc','<path d="M4 4v16h16"/><path d="m7 15 4-4 3 3 6-7"/>','Estimate how fast the ice will grow',()=>openForecast(l)),
+      act('Share','<path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>','Send a link that opens this lake',()=>shareLake(l)));
     const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
-    if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,l.n===1?'Report':'Reports'));
+    if(l.avg!=null)d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,l.n===1?'Report':'Reports'));
+    d.append(acts);
+    if(l.avg!=null){
       d.append(el('h2',null,'Newest reports'),recentList(l));
       d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports.`));}
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. ${range.mode==='now'?'No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.':'No ice reports here in the dates you picked.'}`));
@@ -604,6 +611,7 @@ function lakeRow(l,detail){
 }
 function renderList(){
   const ul=$('#list');ul.replaceChildren();
+  $('#panel').classList.toggle('searching',!!query);
   if(query){
     const hits=search(query);
     $('#count').textContent=hits.length?(hits.length>=40?'Top 40 matches':hits.length+(hits.length===1?' match':' matches')):'No matches';
@@ -728,7 +736,6 @@ function section(btn,box,key,openByDefault=true){
   btn.addEventListener('click',()=>set(box.classList.contains('closed')));
   const saved=store.get(key);set(saved?saved==='open':openByDefault,false);
 }
-section($('#legendBtn'),$('#legend'),'legend',!matchMedia('(max-width:640px)').matches);
 if(store.get('list')==='closed')setSheet('min',false);
 
 /* light / dark map */
@@ -755,16 +762,17 @@ function buildDays(){const g=$('#fcDays');g.replaceChildren();dayNames().forEach
 function markPreset(p){document.querySelectorAll('#fcPreset button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===p)));}
 function step(h,T,a){if(isNaN(T))return h;if(T<32){const fdd=32-T;return Math.sqrt(h*h+a*a*fdd);}return Math.max(0,h-0.06*(T-32));}
 function series(h0,a){const out=[h0];let h=h0;for(const T of fcTemps){h=step(h,T,a);out.push(h);}return out;}
+const inch=v=>fmt(v)+(fmt(v)==='1'?' inch':' inches');
 function runForecast(){
   const h0=Math.max(0,parseFloat($('#fcStart').value)||0),a=ALPHA[fcSnow];
   const mid=series(h0,a),lo=series(h0,Math.max(0.2,a-0.15)),hi=series(h0,a+0.15);
   const end=mid[7];$('#fcEnd').textContent=fmt(end)+' in';$('#fcEnd').classList.add('icev');$('#fcEnd').style.setProperty('--sw',iceCSS(end));
   const diff=end-h0;$('#fcEndTxt').replaceChildren();
-  $('#fcEndTxt').append(el('span',diff<-0.05?'melt':null,diff>=0.05?`about +${fmt(diff)} in in 7 days`:diff<=-0.05?`about ${fmt(diff)} in in 7 days: thawing`:'little change in 7 days'),
-    document.createTextNode(` · likely range ${fmt(lo[7])}–${fmt(hi[7])} in`));
+  $('#fcEndTxt').append(el('span',diff<-0.05?'melt':null,diff>=0.05?`About ${inch(diff)} thicker in 7 days`:diff<=-0.05?`About ${inch(-diff)} thinner in 7 days`:'Little change in 7 days'),
+    el('span',null,`Likely range ${fmt(lo[7])} to ${inch(hi[7])}`));
   // chart
   const svg=$('#fcChart'),Wc=340,Hc=150,L=30,Rt=14,T=10,B=24;
-  const all=[...lo,...hi],ymax=Math.max(4,Math.ceil((Math.max(...all)+1)/2)*2),ymin=Math.max(0,Math.floor((Math.min(...all)-1)/2)*2);
+  const all=[...lo,...hi],ymin=Math.max(0,Math.floor((Math.min(...all)-1)/2)*2),ymax=ymin+Math.max(1,Math.ceil((Math.max(...all)+1-ymin)/4))*4;   // four even steps in whole inches
   const X=i=>L+i*(Wc-L-Rt)/7,Y=v=>T+(Hc-T-B)*(1-(v-ymin)/(ymax-ymin));
   const NS='http://www.w3.org/2000/svg',mk=(t,at)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);return e;};
   svg.replaceChildren();
@@ -799,14 +807,14 @@ async function nwsTemps(lon,lat){
 }
 let nwsNow=null;
 async function loadNws(l){
-  const b=$('#fcPreset button[data-p="nws"]');b.disabled=true;b.textContent='Loading…';nwsNow=null;
+  const b=$('#fcPreset button[data-p="nws"]');b.hidden=false;b.disabled=true;b.textContent='Loading…';nwsNow=null;
   try{if(!l.center)await loadGeom(l);const [lon,lat]=l.center;const t=await nwsTemps(lon,lat);
     if(fcLakeRef!==l)return;
     if(t.every(v=>v==null))throw 0;
-    nwsNow=t.map((v,i)=>v??fcTemps[i]);b.disabled=false;b.textContent='Weather forecast';
+    nwsNow=t.map((v,i)=>v??fcTemps[i]);b.disabled=false;b.textContent='Forecast';
     fcTemps=nwsNow.slice();markPreset('nws');buildDays();runForecast();
     $('#fcSrc').textContent='Temperatures: National Weather Service forecast for this lake. Change any day to try your own.';
-  }catch(e){b.textContent='Forecast unavailable';$('#fcSrc').textContent='The weather forecast did not load, so these are typical early-winter temperatures.';}
+  }catch(e){b.hidden=true;$('#fcSrc').textContent='The weather forecast did not load, so these are typical early-winter temperatures.';}
 }
 function openForecast(l){
   fcLakeRef=l;$('#fcLake').textContent=label(l)+(l.county?' · '+l.county+' County':'');
@@ -925,7 +933,10 @@ initShare(toast);
 let adding=false;
 /* Longer messages stay up longer. They're read out through #live, which is always on the page: a screen reader can miss
    a message box that appears together with its text. */
-function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,Math.max(ms,msg.length*60));say(msg);}
+function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false;
+  // A popover sits on top of an open dialog too. Reopening it moves it above one that opened since.
+  if(t.showPopover)try{t.hidePopover();t.showPopover();}catch(e){}
+  clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,Math.max(ms,msg.length*60));say(msg);}
 function say(msg){const l=$('#live');l.textContent='';setTimeout(()=>{l.textContent=msg;},60);}
 
 /* Messages IceBuddy's database writes for people (hourly limits, the 3-day vote rule) read fine on their own,
@@ -1125,11 +1136,11 @@ function openEdit(r){
   const l=lakeInfo(r.lake);
   $('#rpTitle').textContent='Edit your report';
   $('#rpLake').textContent=`On ${label(l)}, reported ${ago(r.ageH)}. The spot stays the same. To move it, delete it and report again.`;
-  $('#addVal').value=r.inches;$('#addSnow').value=r.snow==null?'':r.snow;$('#addIce').value=r.ice||'';$('#addNote').value=r.note||'';$('#addVideo').value=r.video||'';videoMsg('');
+  $('#addVal').value=r.inches;$('#addSnow').value=r.snow==null?'':r.snow;$('#addIce').value=r.ice||'';$('#addNote').value=r.note||'';$('#addVideo').value=r.video||'';videoMsg('');syncVideo(!!r.video);
   photoBlob=null;photoKept=!!r.photo;
   if(r.photo){$('#photoPrev').src=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;$('#photoPrev').hidden=false;$('#photoDel').hidden=false;$('#photoLbl').textContent='Change photo';}
   else{$('#photoPrev').hidden=true;$('#photoDel').hidden=true;$('#photoLbl').textContent='Add a photo';}
-  $('#gpsBtn').parentElement.hidden=true;$('#editBtns').hidden=false;
+  $('#postBtns').hidden=true;$('#editBtns').hidden=false;
   hidePop();$('#fc').hidden=true;$('#rp').hidden=false;if(!wide())collapse(true,false);
   $('#addVal').focus();
 }
@@ -1138,7 +1149,7 @@ function endEdit(){
   editing=null;photoKept=false;
   $('#rpTitle').textContent='Report ice';
   clearForm();
-  $('#gpsBtn').parentElement.hidden=false;$('#editBtns').hidden=true;
+  $('#postBtns').hidden=false;$('#editBtns').hidden=true;
 }
 async function saveEdit(){
   const r=editing;if(!r)return;
@@ -1188,7 +1199,10 @@ $('#addPhoto').addEventListener('change',async e=>{
   e.target.value='';
 });
 $('#photoDel').addEventListener('click',()=>{photoBlob=null;photoKept=false;$('#photoPrev').hidden=true;$('#photoDel').hidden=true;$('#photoLbl').textContent='Add a photo';});
-function clearForm(){for(const s of ['#addVal','#addSnow','#addIce','#addNote','#addVideo'])$(s).value='';videoMsg('');thickMsg('');$('#photoDel').click();}
+function clearForm(){for(const s of ['#addVal','#addSnow','#addIce','#addNote','#addVideo'])$(s).value='';videoMsg('');thickMsg('');$('#photoDel').click();syncVideo(false);}
+/* The video box stays folded behind its button until someone wants it: most reports have none. */
+function syncVideo(open){const row=$('#videoRow');if(open!==undefined)row.hidden=!open;if(!videoCol)row.hidden=true;$('#videoBtn').hidden=!videoCol||!row.hidden;}
+$('#videoBtn').addEventListener('click',()=>{syncVideo(true);$('#addVideo').focus();});
 /* The thickness starts blank on purpose: with a number already filled in, a quick tap posted ice nobody measured. */
 function thickMsg(t){const e=$('#addErr');e.textContent=t;e.hidden=!t;$('#addVal').setAttribute('aria-invalid',String(!!t));}
 $('#addVal').addEventListener('input',()=>{if(!$('#addErr').hidden)thickMsg('');});
@@ -1198,7 +1212,7 @@ function readForm(){
   const snow=parseFloat($('#addSnow').value),note=$('#addNote').value.trim().slice(0,140);
   const f={inches:Math.round(inches*2)/2,snow_inches:isNaN(snow)?null:Math.max(0,Math.min(48,snow)),ice:$('#addIce').value||null,note:note||null};
   if(videoCol){const v=checkVideo($('#addVideo').value);
-    if(v.error){videoMsg(v.error);$('#addVideo').focus();return null;}
+    if(v.error){syncVideo(true);videoMsg(v.error);$('#addVideo').focus();return null;}
     f.video_url=v.url||null;}
   return f;
 }
@@ -1398,7 +1412,7 @@ $('#acctMod').addEventListener('click',openMod);
 /* ---------- admin vs standard users ---------- */
 async function renderRole(){
   await loadAdmin();
-  $('#acctRole').textContent=isAdmin?'Account type: Admin':'Account type: Standard user';
+  $('#acctRole').textContent=isAdmin?' (admin)':'';
   if(isAdmin)renderAdmins();
 }
 async function renderAdmins(){
