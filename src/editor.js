@@ -199,6 +199,7 @@ function drawSheet() {
   sheet.append(el('p', 'ed-hint', st.gps ? (st.lake ? 'Save it as a GPS track, or pick Road or Trail above. Drag a point to fix a GPS jump.'
       : 'Checking which lake this is on… It has to cross a lake to be saved.')
     : far ? 'Tap the spot on the lake where you want to start. The map will zoom in.'
+    : st.shape !== 'point' && st.pts.length && st.pts.length < (st.shape === 'poly' ? 3 : 2) ? (st.shape === 'poly' ? 'Keep tapping around the edge. An area needs at least 3 points.' : 'Now tap the next spot along the line. A line needs at least 2 points.')
     : st.pts.length && st.shape !== 'point' ? 'Tap a hollow dot to add a point between two others. Tap a point to select it.' : hint));
   const warn = offNote(); if (warn) sheet.append(warn);
   const row = el('div', 'ed-row');
@@ -247,11 +248,11 @@ function details() {
   note.placeholder = st.kind === 'hazard' ? 'Spring hole, stay 100 yards away' : 'Anything people should know';
   f.append(field('Note (optional)', note));
   // New markup starts private; people choose Public themselves.
-  let vis = m?.visibility || 'private';
+  let vis = m?.visibility || 'private', save = null;
   const seg = el('div', 'seg ed-vis'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Who can see it');
   const visTxt = el('p', 'ed-note');
   const setVis = v => { vis = v; seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
-    visTxt.textContent = v === 'public' ? 'Everyone can see it. Only you can change it.' : 'Only you can see it. Switch to Public to share it.'; };
+    visTxt.textContent = v === 'public' ? 'Everyone can see it. Only you can change it.' : 'Only you can see it. Switch to Public to share it.'; if (save && !m) save.textContent = v === 'public' ? 'Share with everyone' : 'Save for me'; };
   for (const [v, txt] of [['private', 'Private'], ['public', 'Public']]) { const b = el('button', null, txt); b.type = 'button'; b.dataset.v = v; b.onclick = () => setVis(v); seg.append(b); }
   setVis(vis);
   const vl = el('div', 'fl'); vl.append(el('span', null, 'Who can see it'), seg); f.append(vl, visTxt);
@@ -260,7 +261,7 @@ function details() {
   const say = (t, err = false) => { msg.textContent = t; msg.classList.toggle('err', err); };
   const row = el('div', 'ed-row');
   row.append(btn('Back', '', () => { st.step = 'draw'; render(); }), el('span', 'grow'));
-  const save = el('button', 'btn primary', m ? 'Save changes' : 'Save'); save.type = 'submit'; row.append(save);
+  save = el('button', 'btn primary', m ? 'Save changes' : 'Save for me'); save.type = 'submit'; row.append(save);
   f.append(msg, row);
   f.onsubmit = async e => {
     e.preventDefault();
@@ -661,7 +662,7 @@ function open(existing, suggest = false, forLake = false) {
         const b = lake.bbox, c = map.getCenter(), inLake = c.lng > b[0] && c.lng < b[2] && c.lat > b[1] && c.lat < b[3];
         // The toolbar covers the top of the map, so the lake goes in the part below it.
         const H = map.getContainer().clientHeight, top = Math.min(H * 0.6, sheet.offsetTop + sheet.offsetHeight + 16);
-        if (forLake || !inLake) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top, bottom: 40, left: 30, right: innerWidth > 760 ? 70 : 110 }, maxZoom: 15, duration: 900 });
+        if (forLake || !inLake) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top, bottom: 40, left: 30, right: innerWidth > 760 ? 110 : 130 }, maxZoom: 15, duration: 900 });
       }
     }
     render(); syncButton();

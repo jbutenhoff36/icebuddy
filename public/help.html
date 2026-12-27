@@ -13,6 +13,8 @@
   main{max-width:680px;margin:0 auto;padding:24px 16px 48px}
   /* Clear of the phone's clock and home bar, with a way back that doesn't depend on the browser's own button. */
   main{padding-top:0;padding-bottom:calc(48px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  /* A clean strip behind the phone's own buttons. */
+  body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:env(safe-area-inset-bottom,0px);background:var(--bg)}
   .top{position:sticky;top:0;background:var(--bg);padding-top:env(safe-area-inset-top,0px);margin-bottom:8px;z-index:1}
   .top a{display:inline-flex;align-items:center;gap:4px;min-height:48px;font-weight:600;text-decoration:none}
   h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:28px 0 6px}
@@ -60,8 +62,8 @@
   <h2>Trust</h2>
   <ul>
     <li>Tap <b>I saw this too</b> on a report that matches what you found, or <b>Doesn't match</b> if it doesn't. Confirmed reports count more and disputed ones count less.</li>
-    <li>To keep throwaway accounts from swinging the map, voting opens once your account is 3 days old and your email is confirmed. You can report ice and use <b>Report this</b> right away.</li>
-    <li>Use <b>Report this</b> for anything fake, rude or unsafe. Three reports from different people hide it until a moderator looks.</li>
+    <li>To keep throwaway accounts from swinging the map, voting opens once your account is 3 days old and your email is confirmed. You can report ice and use <b>Flag a problem</b> right away.</li>
+    <li>Use <b>Flag a problem</b> for anything fake, rude or unsafe. Three reports from different people hide it until a moderator looks.</li>
     <li>Resorts and guides can ask for an <b>Official</b> badge on their ice roads and markings. The badge says who posted it, not that the ice is safe.</li>
   </ul>
 

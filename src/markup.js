@@ -119,12 +119,13 @@ function addLayers(before) {
       layout: { 'symbol-placement': 'line', 'text-field': ['concat', ['get', 'name'], ['case', ['get', 'closed'], ' (closed)', OLD, ' (old)', '']],
                 'text-size': TEXT_SIZE, 'text-font': FONT, 'symbol-spacing': 320, 'text-max-angle': 35, 'text-padding': 4 },
       paint: { 'text-color': '#0f2533', 'text-halo-color': '#fff', 'text-halo-width': 1.6, 'text-opacity': TEXT_OPACITY } });
-  // Labels, area names and hazard notes. Hidden when they would overlap.
+  // Labels, area names and hazard notes. Hazard and bridge notes sit beside their icon, clear of a report pin on the same spot.
   L({ id: 'mk-text', type: 'symbol', minzoom: 12.5, filter: ['all', ['!', geomIs('LineString')], ['has', 'name']],
-      layout: { 'text-field': ['get', 'name'], 'text-size': TEXT_SIZE, 'text-font': FONT, 'text-max-width': 9,
-                'text-offset': ['case', kindIs('hazard', 'bridge'), ['literal', [0, 1.5]], ['literal', [0, 0]]],
-                'text-anchor': ['case', kindIs('hazard', 'bridge'), 'top', 'center'], 'text-padding': 3 },
-      paint: { 'text-color': ['case', kindIs('hazard'), '#991b1b', '#0f2533'], 'text-halo-color': '#fff', 'text-halo-width': 1.6,
+      layout: { 'text-field': ['get', 'name'], 'text-size': ['interpolate', ['linear'], ['zoom'], 12.5, ['case', kindIs('hazard'), 12, 9], 13.5, ['case', kindIs('hazard'), 13, 10.5], 15.5, 14], 'text-font': FONT, 'text-max-width': 9,
+                'symbol-sort-key': ['case', kindIs('hazard'), 0, 1],
+                'text-offset': ['case', kindIs('hazard', 'bridge'), ['literal', [1.4, 0]], ['literal', [0, 0]]],
+                'text-anchor': ['case', kindIs('hazard', 'bridge'), 'left', 'center'], 'text-padding': 3 },
+      paint: { 'text-color': ['case', kindIs('hazard'), '#991b1b', '#0f2533'], 'text-halo-color': '#fff', 'text-halo-width': ['case', kindIs('hazard'), 2.4, 1.6],
                'text-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13, ['case', OLD, 0.7, 1]] } });
 }
 
@@ -241,7 +242,7 @@ function openPop(m, lngLat) {
     rm.onclick = () => removeShare(m.share_token); box.append(rm);
   }
   if (!m.mine && !fake && opts.flag) {
-    const f = el('button', 'link flaglink', 'Report this'); f.type = 'button';
+    const f = el('button', 'link flaglink', 'Flag a problem'); f.type = 'button';
     f.onclick = () => opts.flag(m.id); box.append(f);
   }
   pop = new maplibregl.Marker({ element: box, anchor: 'bottom', offset: [0, -10] }).setLngLat(lngLat).addTo(map);
