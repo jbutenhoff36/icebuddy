@@ -170,7 +170,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-@supabase/supabase-js 2.45.4 (MIT)
+@supabase/supabase-js 2.50.5 (MIT)
 https://github.com/supabase/supabase-js
 ==============================================================================
 
@@ -197,7 +197,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-@supabase/auth-js 2.65.0 (MIT)
+@supabase/auth-js 2.70.0 (MIT)
 https://github.com/supabase/auth-js
 ==============================================================================
 
@@ -224,7 +224,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-@supabase/functions-js 2.4.1 (MIT)
+@supabase/functions-js 2.4.5 (MIT)
 https://github.com/supabase/functions-js#readme
 ==============================================================================
 
@@ -251,7 +251,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-@supabase/postgrest-js 1.16.1 (MIT)
+@supabase/postgrest-js 1.19.4 (MIT)
 https://github.com/supabase/postgrest-js
 ==============================================================================
 
@@ -278,7 +278,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-@supabase/realtime-js 2.10.2 (MIT)
+@supabase/realtime-js 2.11.15 (MIT)
 https://github.com/supabase/realtime-js
 ==============================================================================
 
@@ -306,7 +306,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-@supabase/storage-js 2.7.0 (MIT)
+@supabase/storage-js 2.7.1 (MIT)
 https://github.com/supabase/storage-js
 ==============================================================================
 
