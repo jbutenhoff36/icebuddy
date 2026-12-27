@@ -300,7 +300,7 @@ function noMap(){const b=$('#loading .bar');if(b)b.hidden=true;$('#loading b').t
   $('#ltxt').textContent='IceBuddy needs WebGL, which is turned off or blocked here. Try updating your browser, turning on hardware acceleration in its settings, or opening IceBuddy in Chrome or Safari.';}
 section($('#legendBtn'),$('#legend'),'legend',!matchMedia('(max-width:760px),(max-height:520px)').matches);   // first, so the map fits below the key as it will stand
 const map=(()=>{try{return new maplibregl.Map({container:'map',attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
-  bounds:innerHeight<=700&&!wide()?[[-97.3,45.1],[-89.45,49.4]]:MN,fitBoundsOptions:{padding:{top:wide()?60:Math.max(64,$('#legend').getBoundingClientRect().bottom+(innerHeight<=700?6:14)),bottom:wide()?60:innerHeight*(innerHeight<=640?0.63:0.53),left:wide()?420:20,right:wide()?(innerHeight<=520?170:innerWidth<=1000?80:260):20}},
+  bounds:innerHeight<=700&&!wide()?[[-97.3,45.1],[-89.45,49.4]]:MN,fitBoundsOptions:{padding:{top:wide()?60:innerHeight<=700?40:Math.max(64,$('#legend').getBoundingClientRect().bottom+14),bottom:wide()?60:innerHeight*(innerHeight<=640?0.63:0.53),left:wide()?420:20,right:wide()?(innerHeight<=520?170:innerWidth<=1000?80:260):20}},
   maxBounds:[[-140,5],[-45,68]],minZoom:4,maxZoom:15.5,
   style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':css('--land')}}]}});}
   catch(e){noMap();throw e;}})();
@@ -546,7 +546,7 @@ function updateMode(z){
 
 /* ---------- list and search ---------- */
 let selected=null,query='';
-const ago=h=>isHist()?new Date(refT()-h*3.6e6).toLocaleDateString(undefined,{month:'short',day:'numeric'}):h<1?'just now':h<24?Math.round(h)+' h ago':Math.round(h/24)+' d ago';
+const ago=h=>isHist()?new Date(refT()-h*3.6e6).toLocaleDateString(undefined,{month:'short',day:'numeric'}):h<1?'just now':h<24?Math.round(h)+' h ago':Math.floor(h/24)+' d ago';
 const fmt=v=>(Math.round(v*2)/2).toFixed(1).replace('.0','');
 const acresTxt=a=>a>=1000?(a/1000).toFixed(a>=10000?0:1)+'k acres':Math.round(a)+' acres';
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
@@ -580,6 +580,20 @@ function goToReport(r){
     map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,offset:[wide()?(s=>(s.left-s.right)/2)(sides()):0,innerHeight*(wide()?0.62:innerHeight<720?0.64:0.67)-innerHeight/2]});};
   map.isMoving()?map.once('moveend',go):go();
 }
+/* A hazard someone marked on this lake goes at the top of its card, so a good average never hides open water. */
+function hazardLine(l){
+  const b=el('button','hazline');b.type='button';b.hidden=true;
+  (async()=>{
+    if(!l.bbox)await loadGeom(l);
+    const hs=l.bbox?await markup.hazardsOn(l.id,l.bbox):[];if(!hs.length)return;
+    const names=[...new Set(hs.map(h=>h.name||'Hazard'))],m=hs[0];
+    b.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>';
+    b.append(el('span',null,(hs.length>1?hs.length+' hazards marked: ':'Hazard marked: ')+names.slice(0,2).join(', ')+(names.length>2?' and more':'')),el('small',null,markup.hazardAge(m)));
+    b.addEventListener('click',ev=>{ev.stopPropagation();foldForPin();markup.openHazard(m);});
+    b.hidden=false;
+  })().catch(()=>{});
+  return b;
+}
 function lakeRow(l,detail){
   const nil=offState==='none'?'reports not loaded':'no reports yet';
   const on=selected===l.id,li=el('li','row'+(on?' on':''));li.dataset.id=l.id;
@@ -608,9 +622,10 @@ function lakeRow(l,detail){
       act('Mark up','<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>','Draw ice roads, trails, ridges, hazards and labels',()=>editor.openForLake(l)),
       act('Ice calc','<path d="M4 4v16h16"/><path d="m7 15 4-4 3 3 6-7"/>','Estimate how fast the ice will grow',()=>openForecast(l)),
       act('Share','<path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>','Send a link that opens this lake',()=>shareLake(l)));
-    const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
-    if(l.avg!=null){const nw=reports.find(r=>r.lake===l.id&&trust(r)>0);
-      d.append(st(fmt(nw?nw.inches:l.avg)+' in','Newest, '+ago(nw?nw.ageH:l.newest)),st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'));}
+    const st=(v,k,warn)=>{const e=el('div','stat'+(warn?' warn':''));e.append(el('b',null,v),el('span',null,k));return e;};
+    if(!isHist())d.append(hazardLine(l));
+    if(l.avg!=null&&l.n>1){const nw=reports.find(r=>r.lake===l.id&&trust(r)>0);
+      d.append(st(fmt(nw?nw.inches:l.avg)+' in','Newest, '+ago(nw?nw.ageH:l.newest)),st(fmt(l.min)+' in','Thinnest',l.max-l.min>=8),st(fmt(l.max)+' in','Thickest'));}
     d.append(acts);
     if(l.avg!=null){
       d.append(el('h2',null,'Newest reports'),recentList(l));
@@ -648,7 +663,7 @@ function renderList(){
     return key(a)-key(b);});
   const sel=selected&&lakes.get(selected);
   if(sel&&sel.avg==null){ul.append(el('li','sec','Selected lake'),lakeRow(sel,true),el('li','sec','Lakes with reports'));}
-  $('#count').textContent=ls.length+(ls.length===1?' lake':' lakes')+(isHist()?' with reports in these dates':' with reports');
+  $('#count').textContent=offState==='none'&&!ls.length?'Reports not loaded':ls.length+(ls.length===1?' lake':' lakes')+(isHist()?' with reports in these dates':' with reports');
   let old=false;
   for(const l of ls){if(!old&&sortBy!=='recent'&&sortBy!=='az'&&stale(l)){old=true;ul.append(el('li','sec','Older than 4 days'));}
     ul.append(lakeRow(l,selected===l.id));}
@@ -670,9 +685,9 @@ async function selectLake(id,fly,props){
   if(fromList)focusRow(id);   // the list was just redrawn: keep the keyboard where it was, on this lake
   if(!document.body.classList.contains('editing'))tips.show('lake');
   await loadGeom(l);
-  if(fly&&l.bbox){const below=wide()?70:Math.min(innerHeight*0.6,$('#panel').offsetHeight+20);
+  if(fly&&l.bbox){const below=wide()?70:Math.min(innerHeight*0.74,$('#panel').offsetHeight+14);
     map.fitBounds([[l.bbox[0],l.bbox[1]],[l.bbox[2],l.bbox[3]]],
-    {padding:{top:70,bottom:below,...sides()},maxZoom:12,duration:1400});}
+    {padding:{top:!wide()&&innerHeight<=700?44:70,bottom:below,...sides()},maxZoom:12,duration:1400});}
 }
 /* Tapping away from a lake (or All lakes) brings the list back, unless you folded the panel away yourself. */
 function clearSel(){tips.left('lake');selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();

@@ -523,10 +523,11 @@ export function checkActions(m, box, fake) {
     o.toast(kind === 'good' ? 'Thanks. It shows as checked today.' : 'Thanks. People will see there’s a problem.', 3500);
     markup.reload(); return true;
   };
-  const good = el('button', 'btn sm primary', 'Still good'); good.type = 'button';
+  // On a hazard, "Still good" could read as safe ice, so it asks whether the hazard is still there.
+  const good = el('button', 'btn sm primary', m.kind === 'hazard' ? 'Still there' : 'Still good'); good.type = 'button';
   good.title = 'You were just there and it matches';
   good.onclick = () => o.needUser('Sign in to confirm markup', async () => { good.disabled = true; await send('good'); good.disabled = false; });
-  const bad = el('button', 'btn sm', 'Problem here'); bad.type = 'button';
+  const bad = el('button', 'btn sm', m.kind === 'hazard' ? 'Not right' : 'Problem here'); bad.type = 'button';
   bad.onclick = () => o.needUser('Sign in to report a problem', () => {
     if (box.querySelector('.mkclose')) return;
     const f = el('form', 'mkclose');
@@ -717,7 +718,7 @@ export function ownerActions(m, box) {
     if (mine.length && box.isConnected) box.append(suggestionBox(m, mine));
   });
   const row = el('div', 'mkacts');
-  const still = el('button', 'btn sm primary', 'Still good'); still.type = 'button';
+  const still = el('button', 'btn sm primary', m.kind === 'hazard' ? 'Still there' : 'Still good'); still.type = 'button';
   still.title = 'Mark it as checked today';
   still.onclick = async () => {
     still.disabled = true;
