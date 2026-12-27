@@ -293,7 +293,7 @@ function inRing(x,y,ring){let c=false;for(let i=0,j=ring.length-1;i<ring.length;
 function inLake(l,x,y){if(!l.geom)return false;const b=l.bbox;if(x<b[0]||x>b[2]||y<b[1]||y>b[3])return false;
   for(const poly of l.geom){if(inRing(x,y,poly[0])&&!poly.slice(1).some(h=>inRing(x,y,h)))return true;}return false;}
 const fc=f=>({type:'FeatureCollection',features:f});
-const dotFC=()=>fc(reported().filter(l=>l.center).map(l=>({type:'Feature',properties:{avg:l.avg},geometry:{type:'Point',coordinates:l.center}})));
+const dotFC=()=>fc(reported().filter(l=>l.center).map(l=>({type:'Feature',properties:{avg:varies(l)?l.min:l.avg},geometry:{type:'Point',coordinates:l.center}})));
 
 /* ---------- map ---------- */
 const wide=()=>innerWidth>760;
@@ -334,9 +334,10 @@ function fillOpacity(){
   const stops=[5,5.6,6,6.6,7,7.2,7.6,8,8.4,8.6,9,9.6,10];
   const out=['interpolate',['linear'],['zoom']];
   for(const z of stops){const fresh=Number.isInteger(z)&&ZMIN[z-1]?['<',['get','acres'],ZMIN[z-1]]:false;
-    out.push(z,['case',HAS,satellite?['case',['>=',['get','acres'],50000],0.32,Math.max(has(z)*0.85,0.5)]:hasBy(z),fresh,0,satellite?0.18:1]);}
+    out.push(z,['case',['==',['feature-state','mixed'],true],satellite?0.18:1,HAS,satellite?['case',['>=',['get','acres'],50000],0.32,Math.max(has(z)*0.85,0.5)]:hasBy(z),fresh,0,satellite?0.18:1]);}
   return out;}
-const fillColor=()=>['case',HAS,iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
+// A lake whose reports disagree gets no single color: one average would hide the thin spot. Its dots still show.
+const fillColor=()=>['case',['all',HAS,['!=',['feature-state','mixed'],true]],iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
 
 map.on('load',()=>{
   // Free public-domain aerial imagery from the USGS National Map (no key, not the newest photos).
@@ -432,7 +433,7 @@ function setSatellite(on,save=true){
 }
 function syncStates(){
   if(!map.getSource('lakes'))return;
-  for(const l of lakes.values())map.setFeatureState({source:'lakes',sourceLayer:'lakes',id:l.id},{avg:l.avg});
+  for(const l of lakes.values())map.setFeatureState({source:'lakes',sourceLayer:'lakes',id:l.id},{avg:l.avg,mixed:varies(l)});
   map.getSource('dots').setData(dotFC());
 }
 function restyle(){
@@ -486,14 +487,14 @@ function draw(){
       off.width=gw;off.height=gh;
       const img=octx.createImageData(gw,gh),d=img.data;
       const inv=1/(R*R),W0=0.06,   // the far floor below stays pale: nobody measured there
-        cut=9*R*R;
+        cut=9*R*R,far=varies(l)?0:0.14;   // reports that disagree say nothing about the rest of the lake
       for(let j=0;j<gh;j++){const py=y0+(j+.5)*cell;
         for(let i=0;i<gw;i++){const px=x0+(i+.5)*cell;
           // Colour from newest-first weights; how solid it looks from how recent the reports are.
           let sw=0,s=0,sa=0;
           for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),w=pts[k][3]*g;sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
           const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
-          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.14+0.86*Math.min(1,sa*1.4)));
+          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(far+(1-far)*Math.min(1,sa*1.4)));
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
@@ -618,7 +619,7 @@ function hazardLine(l){
 function lakeRow(l,detail){
   const nil=offState==='none'?'reports not loaded':'no reports yet';
   const on=selected===l.id,li=el('li','row'+(on?' on':''));li.dataset.id=l.id;
-  const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):iceCSS(l.avg);
+  const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):varies(l)?`linear-gradient(${iceCSS(l.min)} 35%,${iceCSS(l.max)} 65%)`:iceCSS(l.avg);
   const avg=el('span','avg');
   // When reports are far apart, one average would hide the thin ones, so the range takes its place.
   const vary=varies(l);
@@ -681,7 +682,7 @@ function renderList(){
     return;
   }
   const sortBy=$('#sort').value,stale=isStale;
-  const key={thick:l=>-l.avg,thin:l=>l.avg,recent:l=>l.newest,count:l=>-l.n}[sortBy];
+  const key={thick:l=>-(varies(l)?l.min:l.avg),thin:l=>varies(l)?l.min:l.avg,recent:l=>l.newest,count:l=>-l.n}[sortBy];
   const ls=reported().sort((a,b)=>{
     if(sortBy==='az')return label(a).localeCompare(label(b));
     if(sortBy!=='recent'&&stale(a)!==stale(b))return stale(a)?1:-1;
@@ -855,7 +856,6 @@ function runForecast(){
   const names=['Now',...dayNames()];names.forEach((n,i)=>{const t=mk('text',{x:X(i),y:Hc-6,'text-anchor':'middle'});t.textContent=n;svg.append(t);});
   const band='M'+hi.map((v,i)=>X(i)+','+Y(v)).join('L')+'L'+lo.map((v,i)=>X(7-i)+','+Y(lo[7-i])).join('L')+'Z';
   svg.append(mk('path',{d:band,fill:css('--accent'),'fill-opacity':0.14}));
-  for(const th of [4,8,12])if(th>ymin&&th<ymax){const y=Y(th);svg.append(mk('line',{x1:L,x2:Wc-Rt,y1:y,y2:y,stroke:iceCSS(th-0.01),'stroke-dasharray':'3 3','stroke-width':1}));}
   svg.append(mk('path',{d:'M'+mid.map((v,i)=>X(i)+','+Y(v)).join('L'),fill:'none',stroke:css('--accent'),'stroke-width':2.5,'stroke-linejoin':'round'}));
   mid.forEach((v,i)=>svg.append(mk('circle',{cx:X(i),cy:Y(v),r:i===7?4.5:2.5,fill:iceCSS(v),stroke:css('--panel-solid'),'stroke-width':1.5})));
 }
@@ -940,7 +940,7 @@ document.querySelectorAll('#fcPreset button').forEach(b=>b.addEventListener('cli
 /* ---------- map interaction ---------- */
 const pop=$('#pop');let popFor=null;
 let popH=0,popTop=16;
-if(window.ResizeObserver)new ResizeObserver(()=>{popH=pop.offsetHeight;popTop=Math.max(8,$('#zoom').offsetTop);if(popFor)placePop();}).observe(pop);
+if(window.ResizeObserver)new ResizeObserver(()=>{popH=pop.offsetHeight;popTop=Math.max(8,$('#zoom').offsetTop,parseFloat(getComputedStyle(pop).scrollMarginTop)+6||0);if(popFor)placePop();}).observe(pop);
 // Over its pin, but never past the top of the screen: on a sideways phone it slides down over the pin instead.
 function placePop(){const s=map.project([popFor.lon,popFor.lat]);pop.style.left=s.x+'px';pop.style.top=(s.y>0&&s.y<H?Math.max(s.y,Math.min(popH+14+popTop,H+6)):s.y)+'px';}
 function showPop(r,focus=true){popFor=r;pop.replaceChildren();
@@ -1534,7 +1534,8 @@ async function openMod(){
       li.remove();if(!list.children.length)msg.textContent='Nothing is flagged right now.';
       toast({hide:'Hidden.',restore:'Restored.',delete:'Deleted.'}[a]);refresh();markup.reload();};return b;};
     if(f.lon!=null){const g=el('button','btn sm','Show on map');g.type='button';g.onclick=()=>{$('#modDlg').close();$('#authDlg').open&&$('#authDlg').close();map.flyTo({center:[f.lon,f.lat],zoom:15});};row.append(g);}
-    row.append(act('Hide','hide'),act('Restore','restore'));
+    if(!f.hidden)row.append(act('Hide','hide'));
+    row.append(act('Restore','restore'));
     if(f.kind!=='name')row.append(act('Delete','delete','dangerbtn'));
     li.append(row);list.append(li);
   }

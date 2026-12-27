@@ -235,7 +235,18 @@ function details() {
   const field = (label, input) => { const l = el('label', 'fl'); l.append(el('span', null, label), input); return l; };
   const name = el('input'); name.maxLength = 60; name.value = m?.name || '';
   name.placeholder = { road: 'Main Road', trail: 'Trail 7', ridge: 'Big ridge', bridge: 'North bridge', hazard: 'Open water', area: 'Fish house village', label: 'Walleye Flats', track: 'Drive out to the village' }[st.kind];
-  f.append(field(st.kind === 'label' ? 'Text to show' : 'Name (optional)', name));
+  f.append(field(st.kind === 'label' ? 'Text to show' : st.kind === 'hazard' ? 'What is it?' : 'Name (optional)', name));
+  if (st.kind === 'hazard') {
+    // One tap names the common ones, so nobody types in the cold.
+    const picks = el('div', 'ed-picks'); picks.setAttribute('role', 'group'); picks.setAttribute('aria-label', 'Common hazards');
+    const paint = () => picks.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === name.value.trim())));
+    for (const t of ['Open water', 'Thin ice', 'Big crack', 'Slush']) {
+      const b = el('button', 'btn sm', t); b.type = 'button';
+      b.onclick = () => { name.value = name.value.trim() === t ? '' : t; paint(); };
+      picks.append(b);
+    }
+    name.addEventListener('input', paint); paint(); f.append(picks);
+  }
   let veh = null;
   if (HAS_VEHICLE.has(st.kind)) {
     veh = el('select');
