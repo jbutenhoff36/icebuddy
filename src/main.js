@@ -896,7 +896,7 @@ function openForecast(l){
   $('#fcStart').value=l.avg==null?4:fmt(varies(l)?l.min:l.avg);
   if(varies(l))$('#fcLake').textContent+=`. Reports here run from ${rangeIn(l.min,l.max)}, so this starts at the thinnest.`;
   fcTemps=PRESETS.normal.slice();markPreset('normal');buildDays();runForecast();$('#fc').hidden=false;focusTitle('#fcTitle');
-  loadNws(l);tips.show('calc');
+  loadNws(l);tips.show('calc',tipHost('calc'));
   if(!wide())collapse(true,false);
 }
 function closeForecast(){$('#fc').hidden=true;tips.left('calc');unfoldAfterTool();giveBack();}
@@ -1157,10 +1157,11 @@ $('#nameDlg').addEventListener('close',()=>{const f=afterSignIn;afterSignIn=null
 /* ---------- quick tips: a few tips for each part of the app, the first time it opens (src/tips.js) ---------- */
 tips.init(()=>user?.id||null);
 // The part that's open now, newest first, for the Tips link.
+const tipHost=p=>p==='alerts'?$('#alertDlg'):wide()?null:p==='report'?$('#rp'):p==='calc'?$('#fc'):null;
 function tipPage(){if($('#alertDlg').open)return 'alerts';if(document.body.classList.contains('editing'))return 'markup';
   if(!$('#rp').hidden)return 'report';if(!$('#fc').hidden)return 'calc';if(!$('#pop').hidden)return 'pin';return selected?'lake':'map';}
-$('#acctTips').addEventListener('click',()=>{tips.reset();$('#authDlg').close();toast('Tips will show again as you open each part of IceBuddy.',4500);tips.show(tipPage());});
-$('#tipsLink').addEventListener('click',e=>{e.preventDefault();const p=tipPage();tips.replay(p,p==='alerts'?$('#alertDlg'):null);});
+$('#acctTips').addEventListener('click',()=>{tips.reset();$('#authDlg').close();toast('Tips will show again as you open each part of IceBuddy.',4500);{const p=tipPage();tips.show(p,tipHost(p));}});
+$('#tipsLink').addEventListener('click',e=>{e.preventDefault();const p=tipPage();tips.replay(p,tipHost(p));});
 $('#alertDlg').addEventListener('close',()=>tips.left('alerts'));
 async function loadProfile(){
   if(!user){profile=null;return;}
@@ -1243,7 +1244,7 @@ function openReport(l){
     $('#rpLake').textContent=rpLake?`On ${label(rpLake)}${rpLake.county?' · '+rpLake.county+' County':''}. Use your GPS spot or pick the spot on the map.`
       :'We’ll find the lake from your GPS spot or where you tap on the map.';
     $('#fc').hidden=true;$('#rp').hidden=false;focusTitle('#rpTitle');if(!wide())collapse(true,false);
-    tips.show('report');
+    tips.show('report',tipHost('report'));
   });
 }
 function closeReport(){tips.left('report');$('#rp').hidden=true;setAdding(false);endEdit();thickMsg('');unfoldAfterTool();giveBack();}
@@ -1641,7 +1642,7 @@ function openAlert(l){
     $('#alertMsg').textContent='';$('#alertNote').textContent=pushNote();
     if($('#authDlg').open)$('#authDlg').close();
     $('#alertDlg').showModal();if(!alertLake)setTimeout(()=>$('#alertLakeQ').focus(),50);
-    tips.show('alerts',$('#alertDlg'));
+    tips.show('alerts',tipHost('alerts'));
   });
 }
 $('#alertsBtn').addEventListener('click',()=>openAlert(null));

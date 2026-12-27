@@ -335,3 +335,4 @@ body.editing #zoom #theme{display:none}
   #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden]),#pop:not([hidden])) #pageTip:not(.inline){left:calc(env(safe-area-inset-left,0px) + 16px)!important;right:auto;bottom:calc(var(--bot) + 12px);width:300px}
   body.editing #pageTip:not(.inline){left:auto!important;right:calc(env(safe-area-inset-right,0px) + 12px);bottom:calc(var(--bot) + 26px)}
 }
+#fc>#pageTip.inline,#rp>#pageTip.inline{margin:0}

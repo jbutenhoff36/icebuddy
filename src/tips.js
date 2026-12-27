@@ -9,7 +9,7 @@ export const PAGES = {
     ['Zoom in for details', 'Zoom in to see each report as a pin. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
   ],
   lake: [
-    ['This lake’s card', 'It shows the average ice, or the range where reports vary a lot, plus the thinnest and thickest. The average leans toward newer and confirmed reports.'],
+    ['This lake’s card', 'Once people report here, it shows the average ice, or the range where reports vary a lot, plus the thinnest and thickest. The average leans toward newer and confirmed reports.'],
     ['What you can do here', 'Report ice here, Mark up to draw roads and hazards, Notify me for alerts, Ice calc to estimate growth, and Share to send a link.'],
   ],
   pin: [
@@ -21,7 +21,7 @@ export const PAGES = {
   ],
   markup: [
     ['Mark up the lake', 'Pick what to add: road, trail, ridge, bridge, hazard, area or label. Then tap points on the map and tap Next to name and save it.'],
-    ['Keep it current', 'What you draw is private until you make it public, but hazards start public. Others can confirm public ones or suggest a change. Anything not checked in 3 days is shown as old.'],
+    ['Keep it current', 'What you draw is private until you make it public, but hazards start public. Others can confirm public ones or suggest a change. Tap one to see when it was last checked. After 3 days it says it’s old.'],
   ],
   alerts: [
     ['Get alerts', 'Pick a lake, then when to hear about it: when the lake average, or any new report, is greater or less than the inches you pick.'],
@@ -75,11 +75,13 @@ function open(p, where) {
   // Inside a dialog the card sits at its top, since the rest of the page can't be tapped while it's open.
   card.classList.toggle('inline', !!host);
   const parent = host || document.getElementById('app') || document.body;
-  if (host) parent.insertBefore(card, host.querySelector('h2') || parent.firstChild); else parent.append(card);
+  // On a phone's report form or calculator it goes under the heading, so it never covers a field.
+  const h = host && host.querySelector('h2');
+  if (h && h.parentNode !== host) h.parentNode.after(card); else if (host) parent.insertBefore(card, h || parent.firstChild); else parent.append(card);
   render(0); card.hidden = false;
   // Read the tip out without taking the keyboard away from what the person was doing.
   const live = document.getElementById('live');
-  if (live && !host) setTimeout(() => { if (page === p) live.textContent = 'Tip: ' + PAGES[p][0].join('. '); }, 400);
+  if (live && !(host && host.matches('dialog'))) setTimeout(() => { if (page === p) live.textContent = 'Tip: ' + PAGES[p][0].join('. '); }, 400);
 }
 
 /* The first time a part of the app opens, show its tips. A newer part replaces a card that's still up;
