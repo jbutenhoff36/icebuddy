@@ -594,9 +594,20 @@ export function click(e) {
   // Too far out to place things accurately: zoom in on that spot first.
   if (map.getZoom() < 12.5) {
     // A tap well away from any lake would only zoom in on empty land.
-    const { x, y } = e.point, near = [[x - 14, y - 14], [x + 14, y + 14]];
-    if (map.getLayer('water') && !map.queryRenderedFeatures(near, { layers: ['water'] }).length) { o.toast('That spot is on land. Tap the lake.'); return true; }
-    map.easeTo({ center: e.lngLat, zoom: 14, duration: 700 });
+    // A tap just off the shore counts as the nearest water, since 10 pixels can be miles out here.
+    let to = e.lngLat;
+    if (map.getLayer('water')) {
+      const { x, y } = e.point, wet = (dx, dy) => map.queryRenderedFeatures([x + dx, y + dy], { layers: ['water'] }).length > 0;
+      let at = wet(0, 0) ? [0, 0] : null;
+      for (let r = 4; !at && r <= 20; r += 4) for (let a = 0; a < 16 && !at; a++) {
+        const c = Math.cos(a * Math.PI / 8), s = Math.sin(a * Math.PI / 8);
+        // A little past the shore, so the lake is in view after zooming in.
+        if (wet(c * r, s * r)) at = wet(c * (r + 4), s * (r + 4)) ? [c * (r + 4), s * (r + 4)] : [c * r, s * r];
+      }
+      if (!at) { o.toast('That spot is on land. Tap the lake.'); return true; }
+      if (at[0] || at[1]) to = map.unproject([x + at[0], y + at[1]]);
+    }
+    map.easeTo({ center: to, zoom: 14, duration: 700 });
     o.toast('Zoomed in so you can place it exactly. Now tap again.');
     return true;
   }

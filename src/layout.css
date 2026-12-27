@@ -283,3 +283,5 @@ body.editing #zoom #theme{display:none}
   #ed .ed-kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
   #ed .ed-kind{min-height:50px}
 }
+
+#pop .nearhaz{color:var(--bad);font-weight:600}
