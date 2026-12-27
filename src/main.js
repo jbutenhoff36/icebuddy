@@ -291,6 +291,8 @@ const dotFC=()=>fc(reported().filter(l=>l.center).map(l=>({type:'Feature',proper
 
 /* ---------- map ---------- */
 const wide=()=>innerWidth>760;
+// Keeps a lake clear of the panel on the left and the map buttons on the right.
+const sides=()=>wide()?{left:Math.round($('#panel').getBoundingClientRect().right)+30,right:innerWidth-Math.round($('#zoom').getBoundingClientRect().left)+24}:{left:30,right:30};
 const MN=[[-97.3,43.45],[-89.45,49.4]];
 /* Without WebGL (switched off, blocked by the browser, or a very old phone) the map can't start.
    Say so plainly instead of leaving the loading bar up forever. errors.js still logs it. */
@@ -311,7 +313,7 @@ function setTilt(on){
   const H=map.getContainer().clientHeight,y=wide()?H/2:(H-($('#panel').offsetHeight||0)+(document.body.classList.contains('editing')?$('#ed').offsetHeight:0))/2;
   map.easeTo({pitch:on?TILT:0,center:map.unproject([map.getContainer().clientWidth/2,y]),offset:[0,y-H/2],duration:600});const b=$('#dimBtn');
   b.classList.toggle('on',on);b.setAttribute('aria-label',on?'Show the map flat (2D)':'Show the map in 3D');
-  b.title=on?'2D view':'3D view';b.querySelector('.dim').textContent=on?'2D':'3D';}
+  b.title=on?'2D view':'3D view';b.querySelector('.zl').textContent=on?'2D':'3D';}
 $('#dimBtn').addEventListener('click',()=>setTilt(map.getPitch()<1));
 const HAS=['!=',['feature-state','avg'],null];
 const iceExpr=input=>['interpolate',['linear'],input,...STOPS.flatMap(([v,n])=>[v,css(n)])];
@@ -475,14 +477,15 @@ function draw(){
         .filter(p=>p[0]>x0-3*R&&p[0]<x1+3*R&&p[1]>y0-3*R&&p[1]<y1+3*R);
       off.width=gw;off.height=gh;
       const img=octx.createImageData(gw,gh),d=img.data;
-      const inv=1/(R*R),W0=0.06,cut=9*R*R;
+      const inv=1/(R*R),W0=0.06,   // the far floor below stays pale: nobody measured there
+        cut=9*R*R;
       for(let j=0;j<gh;j++){const py=y0+(j+.5)*cell;
         for(let i=0;i<gw;i++){const px=x0+(i+.5)*cell;
           // Colour from newest-first weights; how solid it looks from how recent the reports are.
           let sw=0,s=0,sa=0;
           for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),w=pts[k][3]*g;sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
           const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
-          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.62+0.38*Math.min(1,sa*1.4)));
+          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.36+0.64*Math.min(1,sa*1.4)));
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
@@ -495,9 +498,9 @@ function draw(){
   if(ba>0.01)depth.drawOver(ctx,new Set(visible.map(l=>l.id)));
   drawSpots(z);
   if(pa>0.01){
-    const big=z>=12.2,r=big?11:7;
+    const big=z>=12.2,r=big?14:8;
     ctx.lineWidth=2;ctx.strokeStyle=css('--panel-solid');
-    ctx.font='600 10px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.font='700 12px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
     const ids=new Set(visible.map(l=>l.id));
     // Oldest first, so the newest pins sit on top. Pins that newer reports have replaced shrink and fade.
     for(let i=reports.length-1;i>=0;i--){const rp=reports[i];if(!ids.has(rp.lake)||!shown(rp))continue;
@@ -507,7 +510,7 @@ function draw(){
       ctx.beginPath();ctx.arc(s.x,s.y,rr+1.5,0,Math.PI*2);ctx.fillStyle='rgba(10,20,28,.45)';ctx.fill();
       ctx.beginPath();ctx.arc(s.x,s.y,rr,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();
       if(weak){ctx.save();ctx.setLineDash([3,2.5]);ctx.strokeStyle='#f5a524';ctx.stroke();ctx.restore();}else ctx.stroke();
-      if(big&&rr>=8){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
+      if(big&&rr>=10){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
       pinsOnScreen.push([s.x,s.y,rp]);}
     ctx.globalAlpha=1;
   }
@@ -574,7 +577,7 @@ function recentList(l){
 /* Fly to one report's pin and open it. */
 function goToReport(r){
   const go=()=>{map.once('moveend',()=>{foldForPin();showPop(r);});
-    map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,offset:[0,innerHeight*(wide()?0.62:innerHeight<720?0.64:0.55)-innerHeight/2]});};
+    map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,offset:[wide()?(s=>(s.left-s.right)/2)(sides()):0,innerHeight*(wide()?0.62:innerHeight<720?0.64:0.67)-innerHeight/2]});};
   map.isMoving()?map.once('moveend',go):go();
 }
 function lakeRow(l,detail){
@@ -582,7 +585,7 @@ function lakeRow(l,detail){
   const on=selected===l.id,li=el('li','row'+(on?' on':''));li.dataset.id=l.id;
   const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):iceCSS(l.avg);
   const avg=el('span','avg');
-  if(l.avg!=null){avg.textContent=fmt(l.avg);avg.append(el('small',null,'in'));}
+  if(l.avg!=null){avg.textContent=fmt(l.avg);avg.append(el('small',null,'in avg'));}
   const meta=el('span','meta',l.avg==null?[l.county,acresTxt(l.acres),nil].filter(Boolean).join(' · ')
     :`${rangeIn(l.min,l.max)} · ${count(l.n)} · ${ago(l.newest)}`);
   const flags=el('span','flags');
@@ -606,7 +609,8 @@ function lakeRow(l,detail){
       act('Ice calc','<path d="M4 4v16h16"/><path d="m7 15 4-4 3 3 6-7"/>','Estimate how fast the ice will grow',()=>openForecast(l)),
       act('Share','<path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>','Send a link that opens this lake',()=>shareLake(l)));
     const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
-    if(l.avg!=null)d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,l.n===1?'Report':'Reports'));
+    if(l.avg!=null){const nw=reports.find(r=>r.lake===l.id&&trust(r)>0);
+      d.append(st(fmt(nw?nw.inches:l.avg)+' in','Newest, '+ago(nw?nw.ageH:l.newest)),st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'));}
     d.append(acts);
     if(l.avg!=null){
       d.append(el('h2',null,'Newest reports'),recentList(l));
@@ -645,7 +649,9 @@ function renderList(){
   const sel=selected&&lakes.get(selected);
   if(sel&&sel.avg==null){ul.append(el('li','sec','Selected lake'),lakeRow(sel,true),el('li','sec','Lakes with reports'));}
   $('#count').textContent=ls.length+(ls.length===1?' lake':' lakes')+(isHist()?' with reports in these dates':' with reports');
-  for(const l of ls)ul.append(lakeRow(l,selected===l.id));
+  let old=false;
+  for(const l of ls){if(!old&&sortBy!=='recent'&&sortBy!=='az'&&stale(l)){old=true;ul.append(el('li','sec','Older than 4 days'));}
+    ul.append(lakeRow(l,selected===l.id));}
   // Nothing in these dates (a quiet day, or early in the season): say what to try instead of an empty list.
   if(!ls.length)ul.append(el('li','empty',offState==='none'?'Ice reports didn’t load, so this list is empty. That doesn’t mean there are none.':range.mode==='now'?'No ice reports in the last 30 days yet. Search for your lake, or tap Report ice to add the first one.'
     :'No ice reports in these dates. Pick a wider range from the dates menu above, or tap Report ice to add one.'));
@@ -666,7 +672,7 @@ async function selectLake(id,fly,props){
   await loadGeom(l);
   if(fly&&l.bbox){const below=wide()?70:Math.min(innerHeight*0.6,$('#panel').offsetHeight+20);
     map.fitBounds([[l.bbox[0],l.bbox[1]],[l.bbox[2],l.bbox[3]]],
-    {padding:{top:70,bottom:below,left:wide()?430:30,right:wide()?60:30},maxZoom:12,duration:1400});}
+    {padding:{top:70,bottom:below,...sides()},maxZoom:12,duration:1400});}
 }
 /* Tapping away from a lake (or All lakes) brings the list back, unless you folded the panel away yourself. */
 function clearSel(){tips.left('lake');selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();
@@ -762,7 +768,7 @@ if(store.get('list')==='closed')setSheet('min',false);
 /* light / dark map */
 const MOON='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',SUN='M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z';
 const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;};
-function themeIcon(){const d=isDark();$('#themeIcon').setAttribute('d',d?SUN:MOON);$('#theme').setAttribute('aria-label',d?'Switch to light map':'Switch to dark map');navButtons();}
+function themeIcon(){const d=isDark();$('#themeIcon').setAttribute('d',d?SUN:MOON);$('#theme').setAttribute('aria-label',d?'Switch to light map':'Switch to dark map');$('#theme .zl').textContent=d?'Light':'Dark';navButtons();}
 /* In the Android app, keep the phone's own buttons readable: on phones they sit on the panel, and on the map
    when it is wide or while marking up. */
 function navButtons(){const onMap=wide()||document.body.classList.contains('editing');native.navButtons(isDark()||(onMap&&satellite));}
@@ -893,8 +899,9 @@ function showPop(r,focus=true){popFor=r;pop.replaceChildren();
   const v=el('div','v icev',fmt(r.inches)+' in');v.style.setProperty('--sw',iceCSS(r.inches));
   const iceTxt={clear:'Clear ice',white:'White / snow ice',mixed:'Clear under white'}[r.ice]||'Ice type not given';
   const snowTxt=r.snow==null?'snow not given':r.snow?fmt(r.snow)+' in snow on top':'no snow';
-  const l=el('div','l',`${label(lakeInfo(r.lake))}\n${iceTxt} · ${snowTxt}\nReported ${ago(r.ageH)} by ${r.by||'an IceBuddy user'}`+(r.edited?' · edited':'')+(r.note?`\n“${r.note}”`:''));l.style.whiteSpace='pre-line';
-  pop.append(x,v,l);
+  const l=el('div','l',`${label(lakeInfo(r.lake))}\n${iceTxt} · ${snowTxt}`);l.style.whiteSpace='pre-line';
+  v.append(el('small',null,ago(r.ageH)));
+  pop.append(x,v,l,el('div','l',`By ${r.by||'an IceBuddy user'}`+(r.edited?' · edited':'')));if(r.note)pop.append(el('p','pnote',`“${r.note}”`));
   const t=trustOf(r),mine=user&&r.user===user.id;
   const badge={confirmed:`✓ Confirmed by ${r.c} ${r.c===1?'person':'people'}`,
     flagged:r.flag==='outlier'?'Unconfirmed: far from other recent reports here':'Unconfirmed: one of many reports posted quickly. If you know this is a real survey (a guide or resort, say), vouch for it.',
@@ -916,10 +923,10 @@ function showPop(r,focus=true){popFor=r;pop.replaceChildren();
     pop.append(a);}}
   pop.append(el('p','warn','Posted by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   const pa=el('div','popacts');
-  const sh=el('button','link','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
+  const sh=el('button','btn','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
   if(user&&r.user===user.id){const e=el('button','btn','Edit');e.type='button';e.setAttribute('aria-label','Edit my report');e.onclick=()=>openEdit(r);
     const d=el('button','btn','Delete');d.type='button';d.setAttribute('aria-label','Delete my report');d.onclick=()=>{if(sure(d,'Tap again to delete'))deleteReading(r);};pa.append(e,d);}
-  else{const f=el('button','link flaglink','Report this');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pa.append(f);}
+  else{const f=el('button','btn flaglink','Flag a problem');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pa.append(f);}
   pop.append(pa);
   if(isAdmin&&!(user&&r.user===user.id))adminRemoveReading(r);
   pop.hidden=false;placePop();if(focus)focusTitle('#pop');if(!mine)tips.show('pin');}
@@ -1290,7 +1297,7 @@ const QUEUE_FRESH=24*3600e3;let sending=false;
 async function showQueued(){
   const mine=user?(await queue.all()).filter(i=>i.user===user.id):[],p=$('#queued');
   p.hidden=!mine.length;p.replaceChildren();if(!mine.length)return;
-  const one=mine.length===1,old=mine.some(i=>Date.now()-i.at>QUEUE_FRESH),bad=mine.find(i=>i.msg);
+  const one=mine.length===1,old=mine.some(i=>Date.now()-(i.made||i.at)>QUEUE_FRESH),bad=mine.find(i=>i.msg);
   p.append(el('span',null,bad?`Your ${fmt(bad.f.inches)} in report on ${bad.name} didn’t post. ${bad.msg}`
     :old?`${one?'A report':mine.length+' reports'} on this phone never got signal and ${one?'is':'some are'} more than a day old.`
     :`${one?`Your ${fmt(mine[0].f.inches)} in report on ${mine[0].name} is`:mine.length+' reports are'} saved on this phone and will post when you have signal.`));
@@ -1302,7 +1309,7 @@ async function sendQueued(asked=false){
   if(sending||!user)return;sending=true;let posted=0,last=null;
   try{
     for(const it of await queue.all()){
-      if(it.user!==user.id||(!asked&&(it.msg||Date.now()-it.at>QUEUE_FRESH)))continue;
+      if(it.user!==user.id||(!asked&&(it.msg||Date.now()-(it.made||it.at)>QUEUE_FRESH)))continue;
       const r=await postReading(it);
       if(r.ok){await queue.drop(it.id);posted++;last=it;}
       else if(r.offline){if(asked)toast('Still no signal. The report stays saved on this phone.');break;}
@@ -1314,10 +1321,21 @@ async function sendQueued(asked=false){
 }
 window.addEventListener('online',()=>{sendQueued();refresh();});
 window.addEventListener('offline',()=>refresh());
+/* One look before it goes public: a glove can turn 6 into 60 or land on the wrong lake. */
+function checkPost(l,f){
+  const d=$('#postDlg'),ice={clear:'clear ice',white:'white / snow ice',mixed:'clear under white'}[f.ice];
+  $('#postTitle').textContent=`Post ${fmt(f.inches)} in on ${label(l)}?`;
+  $('#postWhat').textContent=[ice,f.snow_inches!=null&&(f.snow_inches?fmt(f.snow_inches)+' in snow on top':'no snow'),f.note&&`“${f.note}”`,photoBlob&&'with your photo'].filter(Boolean).join(' · ')||'Everyone can see it on the map. You can edit or delete it later.';
+  $('#postWhen').value='0';$('#toast').hidden=true;
+  return new Promise(res=>{let ok=null;$('#postGo').onclick=()=>{ok=+$('#postWhen').value;d.close();};
+    d.addEventListener('close',()=>res(ok),{once:true});d.showModal();});
+}
 async function submitReading(l,lon,lat){
   const f=readForm();if(!f)return false;
+  const hrs=await checkPost(l,f);
+  if(hrs==null){setAdding(false);return false;}
   toast('Saving…',30000);
-  const it={id:newId(),user:user.id,lake:l.id,name:label(l),f,lon,lat,at:Date.now(),photo:photoBlob};
+  const it={id:newId(),user:user.id,lake:l.id,name:label(l),f,lon,lat,at:Date.now()-hrs*3600e3,made:Date.now(),photo:photoBlob};
   const res=await postReading(it);
   if(res.msg){toast(res.msg,5000);return false;}
   if(res.offline){
@@ -1328,7 +1346,7 @@ async function submitReading(l,lon,lat){
   if(isHist())setRange('now');
   await refresh();selected=l.id;map.setFilter('sel',['==',['get','id'],l.id]);renderList();
   closeReport();
-  const mineNew=reports.find(r=>r.user===user.id&&r.lake===l.id);
+  const mineNew=reports.find(r=>r.id===it.id);
   const why=mineNew?.flag==='outlier'?' It’s quite different from other recent reports here, so it shows as unconfirmed and counts for less until someone else confirms it.'
     :mineNew?.flag==='burst'?' You’ve added a lot of reports quickly, so this batch shows as unconfirmed until someone else confirms one of them.':'';
   toast(`Saved ${fmt(f.inches)} in on ${label(l)}. It now averages ${fmt(lakeInfo(l.id).avg)} in. Thanks!`+why,why?8000:4500);
@@ -1663,7 +1681,7 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
   if(markup.validToken(deepMk)){
     const got=await markup.addShare(deepMk);
     if(!got)setTimeout(()=>toast('That private markup link was turned off, or there’s nothing on it yet.',6000),1600);
-    else{const go=()=>{map.fitBounds([[got.bbox[0],got.bbox[1]],[got.bbox[2],got.bbox[3]]],{padding:{top:80,bottom:wide()?80:innerHeight*0.3,left:wide()?430:40,right:wide()?80:40},maxZoom:14,duration:900});
+    else{const go=()=>{map.fitBounds([[got.bbox[0],got.bbox[1]],[got.bbox[2],got.bbox[3]]],{padding:{top:80,bottom:wide()?80:innerHeight*0.3,...sides()},maxZoom:14,duration:900});
         map.once('moveend',()=>{if(map.getZoom()<10.5)map.easeTo({zoom:10.5,duration:500});if(!wide())setSheet('min',false);});};
       map.isMoving()?map.once('moveend',go):go();
       toast(got.mine?'This is your own private markup link. Friends who open it see what you see here.'

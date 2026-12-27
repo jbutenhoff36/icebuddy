@@ -13,7 +13,7 @@ export const PAGES = {
     ['What you can do here', 'Report ice here, Mark up to draw roads and hazards, Notify me for alerts, Ice calc to estimate growth, and Share to send a link.'],
   ],
   pin: [
-    ['Help others trust reports', 'Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. Use Report this for anything fake, rude or unsafe.'],
+    ['Help others trust reports', 'Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. Use Flag a problem for anything fake, rude or unsafe.'],
   ],
   report: [
     ['Report ice', 'Enter the inches of ice you measured. Everything else is optional. No signal? The report saves on your phone and posts when you’re back online.'],

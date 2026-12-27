@@ -43,12 +43,12 @@
   <div id="zoom" class="glass">
     <button id="zin" aria-label="Zoom in">+</button>
     <button id="zout" aria-label="Zoom out">−</button>
-    <button id="locBtn" aria-label="Show my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
-    <button id="satBtn" aria-pressed="false" aria-label="Show satellite imagery"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg></button>
-    <button id="dimBtn" type="button" aria-label="Show the map in 3D" title="3D view"><span class="dim">3D</span></button>
-    <button id="edFab" type="button" aria-label="Mark up a lake" title="Mark up a lake"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
-    <button id="theme" aria-label="Switch to dark map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path id="themeIcon" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></button>
-    <button id="depthBtn" type="button" aria-pressed="false" aria-label="Show lake depth charts" title="Depth charts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c5 0 9 3.6 9 8.5S17 20 12 20 3 16.4 3 11.5 7 3 12 3Z"/><path d="M12 7.5c2.8 0 5 1.8 5 4.2S14.8 16 12 16s-5-1.9-5-4.3 2.2-4.2 5-4.2Z"/><path d="M12 11a1 1 0 1 0 0 1"/></svg></button>
+    <button id="locBtn" aria-label="Show my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span class="zl">Location</span></button>
+    <button id="satBtn" aria-pressed="false" aria-label="Show satellite imagery"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span class="zl">Satellite</span></button>
+    <button id="dimBtn" type="button" aria-label="Show the map in 3D" title="3D view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg><span class="zl">3D</span></button>
+    <button id="edFab" type="button" aria-label="Mark up a lake" title="Mark up a lake"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span class="zl">Mark up</span></button>
+    <button id="theme" aria-label="Switch to dark map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path id="themeIcon" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><span class="zl">Dark</span></button>
+    <button id="depthBtn" type="button" aria-pressed="false" aria-label="Show lake depth charts" title="Depth charts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c5 0 9 3.6 9 8.5S17 20 12 20 3 16.4 3 11.5 7 3 12 3Z"/><path d="M12 7.5c2.8 0 5 1.8 5 4.2S14.8 16 12 16s-5-1.9-5-4.3 2.2-4.2 5-4.2Z"/><path d="M12 11a1 1 0 1 0 0 1"/></svg><span class="zl">Depth</span></button>
   </div>
 
   <section id="ed" class="glass" hidden aria-label="Lake markup tools"></section>
@@ -123,8 +123,8 @@
   </div>
 
   <section id="fc" class="glass" hidden aria-labelledby="fcTitle">
-    <button class="x" id="fcClose" aria-label="Close forecast">×</button>
-    <div><h2 id="fcTitle">Ice growth forecast</h2><div class="sub" id="fcLake"></div></div>
+    <button class="x" id="fcClose" aria-label="Close calculator">×</button>
+    <div><h2 id="fcTitle">Ice calculator</h2><div class="sub" id="fcLake"></div></div>
     <div class="frow"><span class="lbl">Ice today</span><input class="num" id="fcStart" type="number" min="0" max="40" step="0.5" aria-label="Starting ice thickness in inches"><span>in</span></div>
     <div class="frow"><span class="lbl">Snow on the ice</span>
       <div class="seg" id="fcSnow" role="group" aria-label="Snow on the ice"><button data-v="0" aria-pressed="false">None</button><button data-v="1" aria-pressed="true">A few inches</button><button data-v="2" aria-pressed="false">Deep</button></div></div>
@@ -132,11 +132,11 @@
       <div class="frow" style="justify-content:space-between;margin-bottom:6px"><span>Average air temp each day (°F)</span>
         <div class="seg" id="fcPreset" role="group" aria-label="Temperature presets"><button data-p="nws" aria-pressed="false">Forecast</button><button data-p="cold" aria-pressed="false">Cold snap</button><button data-p="normal" aria-pressed="true">Typical</button><button data-p="warm" aria-pressed="false">Warm spell</button></div></div>
       <div class="fgrid" id="fcDays"></div>
+      <p class="sub" id="fcSrc"></p>
     </div>
     <div class="fsum" role="status"><b id="fcEnd">—</b><span id="fcEndTxt"></span></div>
     <svg id="fcChart" viewBox="0 0 340 150" role="img" aria-label="Estimated ice thickness over the next 7 days"></svg>
-    <p class="fnote">Estimated growth only, from Stefan's freezing-degree-day rule. It says nothing about strength, cracks, pressure ridges, currents or slush, and real ice varies across a lake. Always check thickness yourself as you go out.</p>
-    <p class="fnote" id="fcSrc"></p>
+    <p class="fnote">An estimate of growth only, worked out from the temperatures and snow above. It says nothing about strength, cracks, pressure ridges, currents or slush, and real ice varies across a lake. Always check thickness yourself as you go out.</p>
   </section>
   <div id="attr"><span class="long">Lake outlines: Minnesota DNR · Imagery: USDA, USGS The National Map, NASA GIBS Landsat · Weather: NWS · </span><span class="short">MN DNR · </span><a href="/credits.html" target="_blank" rel="noopener">Credits</a> · <a href="/help.html" target="_blank" rel="noopener">Help</a> · <a href="#tips" id="tipsLink">Tips</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a></div>
 
@@ -180,7 +180,8 @@
         <form id="adminAdd" class="row2"><input id="adminEmail" type="email" placeholder="Email of an IceBuddy account" aria-label="Email of the person to make an admin" autocomplete="off"><button class="btn" type="submit">Make admin</button></form>
         <p class="msg" id="adminsMsg" role="status"></p>
       </div>
-      <div class="btns"><button class="btn" id="acctTips" type="button">Show tips again</button><button class="btn" id="signOut">Sign out</button></div>
+      <h3>App</h3>
+      <div class="btns"><a class="btn" href="/help.html" target="_blank" rel="noopener">Help</a><button class="btn" id="acctTips" type="button">Show tips again</button><button class="btn" id="signOut">Sign out</button></div>
       <details class="danger"><summary>Delete my account</summary>
         <p>This permanently deletes your account, every ice report and photo you've posted, and your alerts. It can't be undone.</p>
         <label class="fl"><span>Type <b>DELETE</b> to confirm</span><input id="delConfirm" autocomplete="off" autocapitalize="characters"></label>
@@ -201,15 +202,23 @@
     <div class="btns"><button class="btn primary" id="safetyOk" type="button" autofocus>I understand ice is never guaranteed safe</button></div>
   </dialog>
 
+  <dialog id="postDlg" class="glass dlg" aria-labelledby="postTitle">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2 id="postTitle" tabindex="-1" autofocus>Post this report?</h2>
+    <p id="postWhat"></p>
+    <label class="fl">When did you measure it?<select id="postWhen"><option value="0">Just now</option><option value="3">About 3 hours ago</option><option value="6">About 6 hours ago</option><option value="12">About 12 hours ago</option><option value="24">Yesterday</option><option value="48">2 days ago</option></select></label>
+    <div class="btns two"><button class="btn primary" id="postGo" type="button">Post report</button><button class="btn" type="button" data-close>Go back</button></div>
+  </dialog>
+
   <dialog id="flagDlg" class="glass dlg" aria-labelledby="flagTitle">
     <button class="x" data-close aria-label="Close">×</button>
-    <h2 id="flagTitle" tabindex="-1" autofocus>Report this</h2>
-    <p id="flagLead">Tell us what's wrong. If several people report the same post, it's hidden until we review it.</p>
+    <h2 id="flagTitle" tabindex="-1" autofocus>Flag a problem</h2>
+    <p id="flagLead">Tell us what's wrong. If several people flag the same post, it's hidden until we review it.</p>
     <form id="flagForm">
       <div class="reasons" id="flagReasons"></div>
       <label class="fl">Details (optional)<input id="flagNote" maxlength="200" placeholder="Anything that helps us check it"></label>
       <p class="msg" id="flagMsg" role="status"></p>
-      <div class="btns"><button class="btn primary" id="flagSend" type="submit">Send report</button><button class="btn" type="button" data-close>Cancel</button></div>
+      <div class="btns"><button class="btn primary" id="flagSend" type="submit">Send flag</button><button class="btn" type="button" data-close>Cancel</button></div>
     </form>
   </dialog>
 
@@ -227,12 +236,11 @@
     <p id="resortLead"></p>
     <form id="resortForm" class="ed-form">
       <label class="fl"><span>Business name (required)</span><input id="resBiz" maxlength="100" required placeholder="Sunset Bay Resort"></label>
-      <label class="fl"><span>Your name</span><input id="resWho" maxlength="100" autocomplete="name"></label>
+      <label class="fl"><span>Your name (optional)</span><input id="resWho" maxlength="100" autocomplete="name"></label>
       <label class="fl"><span>Business phone (required)</span><input id="resPhone" maxlength="40" type="tel" autocomplete="tel" required placeholder="320-555-0100"></label>
-      <label class="fl"><span>Website or Facebook page</span><input id="resWeb" maxlength="200" inputmode="url" placeholder="sunsetbayresort.com"></label>
-      <label class="fl"><span>Link to your IceBuddy post</span><input id="resShout" maxlength="300" inputmode="url" placeholder="facebook.com/sunsetbay/posts/…"></label>
-      <p class="sub">To verify you, post a link to IceBuddy or a quick shout-out on your website or social page (for example "Find our plowed roads on IceBuddy: icebuddy.onrender.com"), then paste the post's link here. It helps us confirm the page is yours.</p>
-      <label class="fl"><span>Lakes you plow or serve</span><input id="resLakes" maxlength="300" placeholder="Mille Lacs, east side"></label>
+      <label class="fl"><span>Website or Facebook page (optional)</span><input id="resWeb" maxlength="200" inputmode="url" placeholder="sunsetbayresort.com"></label>
+      <label class="fl"><span>Link to a post that mentions IceBuddy (optional)</span><input id="resShout" maxlength="300" inputmode="url" placeholder="facebook.com/sunsetbay/posts/…" aria-describedby="resShoutHelp"><span class="hint" id="resShoutHelp">A post on your own page, like “Find our plowed roads on IceBuddy”, shows us that the page is yours and speeds things up.</span></label>
+      <label class="fl"><span>Lakes you plow or serve (optional)</span><input id="resLakes" maxlength="300" placeholder="Mille Lacs, east side"></label>
       <label class="fl"><span>Anything else (optional)</span><input id="resNote" maxlength="500"></label>
       <p class="sub">We may call or email to confirm you run the business before turning on the badge.</p>
       <p class="msg" id="resortMsg" role="status"></p>
@@ -303,7 +311,7 @@
     <div class="photo"><label class="btn" for="addPhoto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3l2-3h8l2 3h3v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span id="photoLbl">Add a photo</span></label>
       <input id="addPhoto" type="file" accept="image/*" hidden><img id="photoPrev" alt="Photo you picked for this report" hidden><button class="link" id="photoDel" hidden>Remove</button>
       <button class="btn" id="videoBtn" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>Add a video link</button></div>
-    <div id="postBtns"><h3 id="postHead">Where did you measure?</h3><p class="sub">Your report posts as soon as you pick.</p>
+    <div id="postBtns"><h3 id="postHead">Where did you measure?</h3><p class="sub">You can check your report before it posts.</p>
       <div class="btns two" role="group" aria-labelledby="postHead"><button class="btn primary" id="gpsBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Use my GPS</button>
       <button class="btn" id="addBtn" aria-pressed="false">Pick on the map</button></div></div>
     <div class="btns two" id="editBtns" hidden><button class="btn primary" id="editSave" type="button">Save changes</button><button class="btn" id="editCancel" type="button">Cancel</button></div>

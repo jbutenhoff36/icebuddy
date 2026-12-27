@@ -11,6 +11,8 @@
   main{max-width:680px;margin:0 auto;padding:24px 16px 48px}
   /* Clear of the phone's clock and home bar, with a way back that doesn't depend on the browser's own button. */
   main{padding-top:0;padding-bottom:calc(48px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  /* A clean strip behind the phone's own buttons. */
+  body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:env(safe-area-inset-bottom,0px);background:var(--bg)}
   .top{position:sticky;top:0;background:var(--bg);padding-top:env(safe-area-inset-top,0px);margin-bottom:8px;z-index:1}
   .top a{display:inline-flex;align-items:center;gap:4px;min-height:48px;font-weight:600;text-decoration:none}
   h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:28px 0 6px}
