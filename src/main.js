@@ -626,7 +626,7 @@ function lakeRow(l,detail){
   if(l.avg!=null){avg.textContent=vary?rangeIn(l.min,l.max).slice(0,-3):fmt(l.avg);avg.append(el('small',null,vary||l.n===1?'in':'in avg'));}
   // Each part stays whole, so a long line breaks between them and never inside "2 h ago".
   const meta=el('span','meta');
-  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,vary?`avg ${fmt(l.avg)} in`:l.n>1&&rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
+  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,!vary&&l.n>1&&rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
     .forEach((t,i,a)=>meta.append(el('span','part',t+(i<a.length-1?' ·':'')),' '));
   const flags=el('span','flags');
   if(vary)flags.append(el('span','flag vary','Varies a lot'));
@@ -655,7 +655,7 @@ function lakeRow(l,detail){
     d.append(acts);
     if(l.avg!=null){
       d.append(el('h2',null,'Newest reports'),recentList(l));
-      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports.`));}
+      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. ${varies(l)?`Average ${fmt(l.avg)} in, but reports vary too much to rely on it.`:'The average leans toward newer and confirmed reports.'}`));}
     else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. ${offState==='none'?'The ice reports for this lake didn’t load. That doesn’t mean there are none.':range.mode==='now'?'No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.':'No ice reports here in the dates you picked.'}`));
     const w=el('p','safewarn');w.append('No ice is guaranteed safe. Reports can be wrong or old. ');
     const a=el('a',null,'DNR ice safety');a.href='https://www.dnr.state.mn.us/safety/ice/index.html';a.target='_blank';a.rel='noopener';

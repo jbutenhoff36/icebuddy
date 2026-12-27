@@ -312,3 +312,4 @@ body.editing #zoom #theme{display:none}
   #app:has(#panel:not(.collapsed)):not(:has(#pop:not([hidden]),#pageTip:not([hidden]):not(.inline),#rp:not([hidden]):not(.peek),#fc:not([hidden]))) #legend{display:block;top:auto!important;bottom:calc(var(--sheet-h,0px) + 36px);padding:8px 10px 6px;width:150px!important}
   #app:has(#panel:not(.collapsed)) #legend .coll,#app:has(#panel:not(.collapsed)) #legend .lbody{display:none}
 }
+.detail{grid-template-columns:repeat(3,minmax(0,1fr))}
