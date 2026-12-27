@@ -6,6 +6,7 @@ import './fonts.css';
 import './style.css';
 import './a11y.css';
 import './depth.css';
+import './layout.css';
 import { safetyCheck } from './safety.js';
 
 safetyCheck();

@@ -37,7 +37,8 @@ Plain-language rules for the lake average, the map blend, pins and thin spots. T
 ## Map blend and pins
 - The blend colours each spot from nearby reports using the same rules, but a report only gives way to newer reports **within 2 km**. A new report at one end of a big lake doesn't erase an old one at the other end.
 - How solid the blend looks depends on how recent the reports near it are.
-- Pins: the newest are drawn on top and win taps. Pins replaced by a newer report within 2 km shrink and fade. Flagged or disputed pins get a dashed amber ring.
+- Pins: the newest are drawn on top and win taps. Pins replaced by a newer report within 2 km shrink and fade. Thin spots (rule 3) that nothing has cleared are the exception: their pins stay full size with the number showing and are drawn on top, so thin ice is never the faintest pin. Flagged or disputed pins get a dashed amber ring.
+- When a lake's reports are 8 in or more apart, the list and the lake card show the range (3–12 in) in place of the average, which moves to the lake card's last line. The lake gets no single color on the map, its small dot takes the thinnest report's color, and sorting by thickness goes by the thinnest report.
 - Zoom: under 7.8 shows lake averages, 7.8–10.1 the blend, over 10.1 individual readings. Thin spot dots show at all of them.
 - A lake with no report in 4 days is marked "Stale".
 

@@ -109,9 +109,11 @@ function addLayers(before) {
   L({ id: 'mk-closed', type: 'line', filter: ['all', ['==', ['get', 'closed'], true], geomIs('LineString')],
       paint: { 'line-color': '#dc2626', 'line-width': w(1.5, 3.5), 'line-dasharray': [1, 1.5], 'line-opacity': 0.85 } });
   const ICON = { 'icon-image': ['concat', 'mk-', ['get', 'kind'], ['case', OLD, '-old', '']],
-                 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, ['case', OFFICIAL, 0.68, 0.55], 15, ['case', OFFICIAL, 1.2, 1]],
+                 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, ['case', kindIs('hazard'), 0.95, OFFICIAL, 0.68, 0.55], 15, ['case', OFFICIAL, 1.2, 1]],
                  'icon-rotation-alignment': 'viewport', 'icon-allow-overlap': true, 'icon-ignore-placement': true };
-  L({ id: 'mk-icons', type: 'symbol', filter: ['all', geomIs('Point'), kindIs('hazard', 'bridge')], layout: ICON });
+  L({ id: 'mk-icons', type: 'symbol', filter: ['all', geomIs('Point'), kindIs('hazard', 'bridge')],
+      // A hazard stands above its spot, so a report pin on the same spot never hides it.
+      layout: { ...ICON, 'icon-anchor': ['case', kindIs('hazard'), 'bottom', 'center'], 'icon-offset': ['case', kindIs('hazard'), ['literal', [0, -15]], ['literal', [0, 0]]] } });
   L({ id: 'mk-icons-line', type: 'symbol', filter: ['all', geomIs('LineString'), kindIs('bridge'), OPEN],
       layout: { ...ICON, 'symbol-placement': 'line-center' } });
   // Names along roads and trails.
@@ -119,12 +121,13 @@ function addLayers(before) {
       layout: { 'symbol-placement': 'line', 'text-field': ['concat', ['get', 'name'], ['case', ['get', 'closed'], ' (closed)', OLD, ' (old)', '']],
                 'text-size': TEXT_SIZE, 'text-font': FONT, 'symbol-spacing': 320, 'text-max-angle': 35, 'text-padding': 4 },
       paint: { 'text-color': '#0f2533', 'text-halo-color': '#fff', 'text-halo-width': 1.6, 'text-opacity': TEXT_OPACITY } });
-  // Labels, area names and hazard notes. Hidden when they would overlap.
+  // Labels, area names and hazard notes. Hazard and bridge notes sit beside their icon, clear of a report pin on the same spot.
   L({ id: 'mk-text', type: 'symbol', minzoom: 12.5, filter: ['all', ['!', geomIs('LineString')], ['has', 'name']],
-      layout: { 'text-field': ['get', 'name'], 'text-size': TEXT_SIZE, 'text-font': FONT, 'text-max-width': 9,
-                'text-offset': ['case', kindIs('hazard', 'bridge'), ['literal', [0, 1.5]], ['literal', [0, 0]]],
-                'text-anchor': ['case', kindIs('hazard', 'bridge'), 'top', 'center'], 'text-padding': 3 },
-      paint: { 'text-color': ['case', kindIs('hazard'), '#991b1b', '#0f2533'], 'text-halo-color': '#fff', 'text-halo-width': 1.6,
+      layout: { 'text-field': ['get', 'name'], 'text-size': ['interpolate', ['linear'], ['zoom'], 12.5, ['case', kindIs('hazard'), 12, 9], 13.5, ['case', kindIs('hazard'), 13, 10.5], 15.5, 14], 'text-font': FONT, 'text-max-width': 9,
+                'symbol-sort-key': ['case', kindIs('hazard'), 0, 1],
+                'text-offset': ['case', kindIs('hazard'), ['literal', [1.4, -2.2]], kindIs('bridge'), ['literal', [1.4, 0]], ['literal', [0, 0]]],
+                'text-anchor': ['case', kindIs('hazard', 'bridge'), 'left', 'center'], 'text-padding': 3 },
+      paint: { 'text-color': ['case', kindIs('hazard'), '#991b1b', '#0f2533'], 'text-halo-color': '#fff', 'text-halo-width': ['case', kindIs('hazard'), 2.4, 1.6],
                'text-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13, ['case', OLD, 0.7, 1]] } });
 }
 
@@ -177,7 +180,7 @@ async function load(force = false) {
   loadedBox = box; items = demo ? [...demoList, ...data, ...shared] : [...data, ...shared]; show();
   if (popAt) { const m = items.find(x => x.id === popAt.id); m ? openPop(m, popAt.lngLat) : closePop(); }
 }
-export function reload() { loadedBox = null; load(true); }
+export function reload() { loadedBox = null; hazards.clear(); load(true); }
 
 /* ---------- private markup sent by link ----------
    A friend's link (?mk=<token>) is remembered on this device, so their private markup keeps showing
@@ -224,12 +227,12 @@ function openPop(m, lngLat) {
   if ((m.problems || 0) >= PROBLEMS_MAKE_OLD) box.append(el('div', 'tag closed', `${m.problems} people reported a problem. Treat it as old.`));
   const who = whoLine(m); box.append(el('div', 'who ' + who.cls, who.txt));
   if (m.goods || m.problems) {
-    const bits = []; if (m.goods) bits.push(`${m.goods} said still good`); if (m.problems) bits.push(`${m.problems} reported a problem since`);
+    const bits = []; if (m.goods) bits.push(`${m.goods} said still ${m.kind === 'hazard' ? 'there' : 'good'}`); if (m.problems) bits.push(`${m.problems} reported a problem since`);
     box.append(el('div', 'l', bits.join(' · ')));
   }
   if (m.share_token && !m.mine) box.append(el('div', 'tag priv', 'Private markup sent to you by link'));
   else if (m.visibility === 'private') box.append(el('div', 'tag priv', 'Private: only you and friends you send a link to'));
-  else if (m.mine && age >= HIDE_DAYS) box.append(el('div', 'tag priv', 'From last season, so only you see it now. Tap Still good to share it again.'));
+  else if (m.mine && age >= HIDE_DAYS) box.append(el('div', 'tag priv', 'From last season, so only you see it now. Tap ' + (m.kind === 'hazard' ? 'Still there' : 'Still good') + ' to share it again.'));
   const fake = String(m.id).startsWith('demo-');
   if (fake) box.append(el('div', 'tag demo', 'Demo markup, not real'));
   box.append(el('p', 'warn', 'Drawn by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
@@ -241,7 +244,7 @@ function openPop(m, lngLat) {
     rm.onclick = () => removeShare(m.share_token); box.append(rm);
   }
   if (!m.mine && !fake && opts.flag) {
-    const f = el('button', 'link flaglink', 'Report this'); f.type = 'button';
+    const f = el('button', 'link flaglink', 'Flag a problem'); f.type = 'button';
     f.onclick = () => opts.flag(m.id); box.append(f);
   }
   pop = new maplibregl.Marker({ element: box, anchor: 'bottom', offset: [0, -10] }).setLngLat(lngLat).addTo(map);
@@ -258,6 +261,28 @@ export function openItem(id) {
   map.easeTo({ center: c, zoom: Math.max(map.getZoom(), 14), duration: 600 });
   map.once('moveend', () => openPop(m, { lng: c[0], lat: c[1] }));
   return true;
+}
+
+/* Hazards people marked on one lake, newest first, so its card can warn about them before anyone zooms in. */
+const hazards = new Map();
+export function hazardsOn(lakeId, [w, s, e, n]) {
+  const c = hazards.get(lakeId);
+  if (c && Date.now() - c.at < 3e5) return c.list;
+  const list = Promise.resolve(supabase.rpc('markups_in', { w, s, e, n })).then(({ data, error }) => {
+    if (error) { hazards.delete(lakeId); return []; }
+    return data.filter(m => m.kind === 'hazard' && m.lake_id === lakeId).sort((a, b) => Date.parse(b.verified_at) - Date.parse(a.verified_at));
+  }, () => { hazards.delete(lakeId); return []; });
+  hazards.set(lakeId, { at: Date.now(), list });
+  return list;
+}
+export const hazardAge = m => agoTxt(days(Date.parse(m.verified_at)));
+/** Where a hazard is: its spot, or the start of its line or outline. */
+export function hazardSpot(m) { const g = m.geojson; return g.type === 'Point' ? g.coordinates : g.type === 'LineString' ? g.coordinates[0] : g.coordinates[0][0]; }
+/** Fly to one hazard and open it. */
+export function openHazard(m) {
+  const c = hazardSpot(m);
+  map.easeTo({ center: c, zoom: Math.max(map.getZoom(), 14), duration: 900 });
+  map.once('moveend', () => openPop(m, { lng: c[0], lat: c[1] }));
 }
 
 /* Called by the main map click handler. Returns true when it opened a markup popup. */

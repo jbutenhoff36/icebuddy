@@ -2,13 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>IceBuddy terms of use</title>
 <style>
   :root{--bg:#f7f9fb;--fg:#1b2733;--muted:#56606b;--link:#1565c0;--warn:#fde9e3;--warnfg:#8a1f00}
   @media (prefers-color-scheme:dark){:root{--bg:#10161c;--fg:#e6edf3;--muted:#9aa7b3;--link:#64b5f6;--warn:#3a1a12;--warnfg:#ffb59e}}
   body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
   main{max-width:680px;margin:0 auto;padding:24px 16px 48px}
+  /* Clear of the phone's clock and home bar, with a way back that doesn't depend on the browser's own button. */
+  main{padding-top:0;padding-bottom:calc(48px + env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  /* A clean strip behind the phone's own buttons. */
+  body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:env(safe-area-inset-bottom,0px);background:var(--bg)}
+  .top{position:sticky;top:0;background:var(--bg);padding-top:env(safe-area-inset-top,0px);margin-bottom:8px;z-index:1}
+  .top a{display:inline-flex;align-items:center;gap:4px;min-height:48px;font-weight:600;text-decoration:none}
   h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.1rem;margin:28px 0 6px}
   p,li{color:var(--fg)}.muted{color:var(--muted)}a{color:var(--link)}
   .warn{background:var(--warn);color:var(--warnfg);border-radius:8px;padding:14px 16px;margin:18px 0}
@@ -17,6 +23,7 @@
 </head>
 <body>
 <main>
+  <nav class="top" aria-label="IceBuddy"><a href="/"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Back to the map</a></nav>
   <h1>IceBuddy terms of use</h1>
   <p class="muted">Last updated December 9, 2026</p>
   <p>These terms apply to anyone who uses IceBuddy, the website and app at icebuddy.onrender.com ("IceBuddy", "we", "us"). By using IceBuddy you agree to them. If you don't agree, please don't use it.</p>
