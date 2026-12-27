@@ -328,11 +328,13 @@ const iceExpr=input=>['interpolate',['linear'],input,...STOPS.flatMap(([v,n])=>[
 const ZMIN={4:2000,5:800,6:300,7:100,8:40,9:10};
 let satellite=false;
 function fillOpacity(){
-  const has=z=>z<=7.2?0.92:z>=8.4?0.3:0.92+(0.3-0.92)*(z-7.2)/1.2;
+  const has=(z,top=0.92,low=0.3)=>z<=7.2?top:z>=8.4?low:top+(low-top)*(z-7.2)/1.2;
+  // A few reports say little about a very big lake, so its fill is paler.
+  const hasBy=z=>['case',['>=',['get','acres'],50000],has(z,0.5,0.16),has(z)];
   const stops=[5,5.6,6,6.6,7,7.2,7.6,8,8.4,8.6,9,9.6,10];
   const out=['interpolate',['linear'],['zoom']];
   for(const z of stops){const fresh=Number.isInteger(z)&&ZMIN[z-1]?['<',['get','acres'],ZMIN[z-1]]:false;
-    out.push(z,['case',HAS,satellite?Math.max(has(z)*0.85,0.5):has(z),fresh,0,satellite?0.18:1]);}
+    out.push(z,['case',HAS,satellite?Math.max(has(z)*0.85,0.5):hasBy(z),fresh,0,satellite?0.18:1]);}
   return out;}
 const fillColor=()=>['case',HAS,iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
 
@@ -491,7 +493,7 @@ function draw(){
           let sw=0,s=0,sa=0;
           for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),w=pts[k][3]*g;sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
           const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
-          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.22+0.78*Math.min(1,sa*1.4)));
+          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.14+0.86*Math.min(1,sa*1.4)));
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
@@ -540,11 +542,13 @@ function drawSpots(z){
   if(!spots.length)return;
   ctx.lineWidth=1.5;
   for(const sp of spots){const r=sp.r,p=map.project([r.lon,r.lat]);if(p.x<-30||p.y<-30||p.x>W+30||p.y>H+30)continue;
-    const rad=Math.max(23/mpp(r.lat,z),z<8?4.5:6);
-    ctx.globalAlpha=sp.a;
+    // Until thicker reports nearby clear it, a thin spot is the boldest dot on the map, not the faintest.
+    const rad=Math.max(23/mpp(r.lat,z),sp.clear?(z<8?4.5:6):7);
+    if(!sp.clear)sp.a=Math.max(sp.a,0.9);
+    ctx.lineWidth=sp.clear?1.5:2;ctx.globalAlpha=sp.a;
     if(sp.n>=3){ctx.beginPath();ctx.arc(p.x,p.y,rad*1.9,0,Math.PI*2);ctx.fillStyle=iceCSS(r.inches);ctx.globalAlpha=sp.a*0.35;ctx.fill();ctx.globalAlpha=sp.a;}
     ctx.beginPath();ctx.arc(p.x,p.y,rad,0,Math.PI*2);ctx.fillStyle=iceCSS(r.inches);ctx.fill();
-    ctx.strokeStyle='rgba(255,255,255,.85)';ctx.stroke();}
+    ctx.strokeStyle='#fff';ctx.stroke();}
   ctx.globalAlpha=1;
 }
 function updateMode(z){
@@ -618,10 +622,10 @@ function lakeRow(l,detail){
   const avg=el('span','avg');
   // When reports are far apart, one average would hide the thin ones, so the range takes its place.
   const vary=varies(l);
-  if(l.avg!=null){avg.textContent=vary?rangeIn(l.min,l.max).slice(0,-3):fmt(l.avg);avg.append(el('small',null,vary?'in':'in avg'));}
+  if(l.avg!=null){avg.textContent=vary?rangeIn(l.min,l.max).slice(0,-3):fmt(l.avg);avg.append(el('small',null,vary||l.n===1?'in':'in avg'));}
   // Each part stays whole, so a long line breaks between them and never inside "2 h ago".
   const meta=el('span','meta');
-  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,vary?`avg ${fmt(l.avg)} in`:rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
+  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,vary?`avg ${fmt(l.avg)} in`:l.n>1&&rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
     .forEach((t,i,a)=>meta.append(el('span','part',t+(i<a.length-1?' ·':'')),' '));
   const flags=el('span','flags');
   if(vary)flags.append(el('span','flag vary','Varies a lot'));
@@ -686,7 +690,7 @@ function renderList(){
   if(sel&&sel.avg==null){ul.append(el('li','sec','Selected lake'),lakeRow(sel,true),el('li','sec','Lakes with reports'));}
   $('#count').textContent=offState==='none'&&!ls.length?'Reports not loaded':ls.length+(ls.length===1?' lake':' lakes')+(isHist()?' with reports in these dates':' with reports');
   let old=false;
-  for(const l of ls){if(!old&&sortBy!=='recent'&&sortBy!=='az'&&stale(l)){old=true;ul.append(el('li','sec','Older than 4 days'));}
+  for(const l of ls){if(!old&&sortBy!=='recent'&&sortBy!=='az'&&stale(l)){old=true;ul.append(el('li','sec','4 days old or older'));}
     ul.append(lakeRow(l,selected===l.id));}
   // Nothing in these dates (a quiet day, or early in the season): say what to try instead of an empty list.
   if(!ls.length)ul.append(el('li','empty',offState==='none'?'Ice reports didn’t load, so this list is empty. That doesn’t mean there are none.':range.mode==='now'?'No ice reports in the last 30 days yet. Search for your lake, or tap Report ice to add the first one.'
@@ -888,6 +892,7 @@ async function loadNws(l){
 function openForecast(l){
   fcLakeRef=l;$('#fcLake').textContent=label(l)+(l.county?' · '+l.county+' County':'');
   $('#fcStart').value=l.avg!=null?fmt(l.avg):4;
+  if(varies(l))$('#fcLake').textContent+=`. Reports here run from ${rangeIn(l.min,l.max)}, so this starts at the average. Try the thinnest too.`;
   fcTemps=PRESETS.normal.slice();markPreset('normal');buildDays();runForecast();$('#fc').hidden=false;focusTitle('#fcTitle');
   loadNws(l);tips.show('calc');
   if(!wide())collapse(true,false);
@@ -966,6 +971,8 @@ function showPop(r,focus=true){popFor=r;pop.replaceChildren();
     a.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
     a.append(document.createTextNode('Watch video'));a.setAttribute('aria-label',`Watch the video with this report on ${site} (opens in a new tab)`);
     pop.append(a);}}
+  // Open water or thin ice someone marked close by matters as much as this one number.
+  const near=el('p','warn nearhaz');near.hidden=true;pop.append(near);nearHazard(r,near);
   pop.append(el('p','warn','Posted by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   const pa=el('div','popacts');
   const sh=el('button','btn','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
@@ -975,6 +982,12 @@ function showPop(r,focus=true){popFor=r;pop.replaceChildren();
   pop.append(pa);
   if(isAdmin&&!(user&&r.user===user.id))adminRemoveReading(r);
   pop.hidden=false;placePop();if(focus)focusTitle('#pop');if(!mine)tips.show('pin');}
+async function nearHazard(r,p){
+  const l=lakeInfo(r.lake);if(!l.bbox)await loadGeom(l).catch(()=>{});if(!l.bbox)return;
+  const hs=(await markup.hazardsOn(l.id,l.bbox)).map(m=>{const [lon,lat]=markup.hazardSpot(m);return [distM(r,{lon,lat})/1609.34,m];}).sort((a,b)=>a[0]-b[0]);
+  if(!hs.length||hs[0][0]>3||popFor!==r)return;
+  const mi=hs[0][0];p.textContent=`${hs[0][1].name||'A hazard'} marked ${mi<0.15?'right by here':`about ${mi<0.95?mi.toFixed(1)+' mile':Math.round(mi)===1?'1 mile':Math.round(mi)+' miles'} away`}.`;p.hidden=false;
+}
 /* For anything that can't be undone: the first tap asks, the second does it. */
 function sure(b,ask){if(b.dataset.sure==='1')return true;const was=b.textContent,lab=b.getAttribute('aria-label');
   b.dataset.sure='1';b.textContent=ask;b.removeAttribute('aria-label');say(ask);
