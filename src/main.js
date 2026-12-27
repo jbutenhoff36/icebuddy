@@ -292,7 +292,7 @@ const dotFC=()=>fc(reported().filter(l=>l.center).map(l=>({type:'Feature',proper
 /* ---------- map ---------- */
 const wide=()=>innerWidth>760;
 // Keeps a lake clear of the panel on the left and the map buttons on the right.
-const sides=()=>wide()?{left:Math.round($('#panel').getBoundingClientRect().right)+30,right:innerWidth-Math.round($('#zoom').getBoundingClientRect().left)+24}:{left:30,right:30};
+const sides=()=>wide()?{left:Math.round($('#panel').getBoundingClientRect().right)+30,right:innerWidth-Math.round($('#zoom').getBoundingClientRect().left)+24}:{left:20,right:innerWidth-Math.round($('#zoom').getBoundingClientRect().left)+14};
 const MN=[[-97.3,43.45],[-89.45,49.4]];
 /* Without WebGL (switched off, blocked by the browser, or a very old phone) the map can't start.
    Say so plainly instead of leaving the loading bar up forever. errors.js still logs it. */
@@ -415,7 +415,7 @@ function lakeMapCheck(){
 }
 function setSatellite(on,save=true){
   satellite=on;if(save)store.set('sat',on?'on':'off');navButtons();
-  $('#satBtn').setAttribute('aria-pressed',String(on));$('#satBtn').setAttribute('aria-label',on?'Show plain map':'Show satellite imagery');
+  $('#satBtn').setAttribute('aria-pressed',String(on));$('#satBtn').setAttribute('aria-label','Satellite imagery');
   if(!map.getLayer('sat'))return;
   for(const id of ['sat-base','sat'])map.setLayoutProperty(id,'visibility',on?'visible':'none');
   map.setPaintProperty('water','fill-opacity',fillOpacity());
@@ -771,6 +771,9 @@ const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='d
 function themeIcon(){const d=isDark();$('#themeIcon').setAttribute('d',d?SUN:MOON);$('#theme').setAttribute('aria-label',d?'Switch to light map':'Switch to dark map');$('#theme .zl').textContent=d?'Light':'Dark';navButtons();}
 /* In the Android app, keep the phone's own buttons readable: on phones they sit on the panel, and on the map
    when it is wide or while marking up. */
+/* Very large text: the words under the map buttons no longer fit, so the buttons go back to pictures with spoken names. */
+{const fit=el('span','zl','Satellite');fit.id='zlFit';fit.setAttribute('aria-hidden','true');$('#zoom').append(fit);
+  new ResizeObserver(()=>$('#zoom').classList.toggle('nowords',fit.offsetWidth>56)).observe(fit);}
 function navButtons(){const onMap=wide()||document.body.classList.contains('editing');native.navButtons(isDark()||(onMap&&satellite));}
 matchMedia('(max-width:760px)').addEventListener('change',navButtons);
 const savedTheme=store.get('theme');if(savedTheme==='light'||savedTheme==='dark')document.documentElement.dataset.theme=savedTheme;
