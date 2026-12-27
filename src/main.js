@@ -929,8 +929,7 @@ function goBack(){
   else return false;
   return true;
 }
-if(native.isNative)native.onBack(goBack);
-else{
+if(!native.isNative){
   // On the web, one extra history step stands in for "something is open", so Back closes it instead of leaving the site.
   let held=false;
   const hold=()=>{if(!held&&somethingOpen()){held=true;history.pushState({ib:'open'},'');}};
