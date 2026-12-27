@@ -272,3 +272,14 @@ body.editing #zoom #theme{display:none}
   #postBtns{padding-top:8px}
   #postBtns h3{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
+
+@media (min-width:761px){
+  /* While drawing, messages go to the bottom so they never cover the tools at the top. */
+  body.editing:not(:has(dialog[open])) #toast{top:auto;bottom:52px;left:50%;max-width:min(420px,calc(100% - 200px))}
+}
+@media (max-height:520px) and (min-width:761px){
+  /* Sideways, the drawing tools stand on the left, so the lake and the map buttons stay in view. */
+  #ed{left:max(12px,env(safe-area-inset-left,0px));transform:none;top:max(8px,var(--top));width:min(330px,42%);max-height:calc(100% - max(8px,var(--top)) - max(8px,var(--bot)))}
+  #ed .ed-kinds{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  #ed .ed-kind{min-height:50px}
+}
