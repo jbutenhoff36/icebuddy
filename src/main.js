@@ -329,16 +329,15 @@ const iceExpr=input=>['interpolate',['linear'],input,...STOPS.flatMap(([v,n])=>[
 const ZMIN={4:2000,5:800,6:300,7:100,8:40,9:10};
 let satellite=false;
 function fillOpacity(){
-  const has=(z,top=0.92,low=0.3)=>z<=7.2?top:z>=8.4?low:top+(low-top)*(z-7.2)/1.2;
-  // A few reports say little about a very big lake, so its fill is paler.
-  const hasBy=z=>['case',['>=',['get','acres'],50000],has(z,0.5,0.16),has(z)];
+  const has=z=>z<=7.2?0.92:z>=8.4?0.3:0.92+(0.3-0.92)*(z-7.2)/1.2;
   const stops=[5,5.6,6,6.6,7,7.2,7.6,8,8.4,8.6,9,9.6,10];
   const out=['interpolate',['linear'],['zoom']];
   for(const z of stops){const fresh=Number.isInteger(z)&&ZMIN[z-1]?['<',['get','acres'],ZMIN[z-1]]:false;
-    out.push(z,['case',['==',['feature-state','mixed'],true],satellite?0.18:1,HAS,satellite?['case',['>=',['get','acres'],50000],0.32,Math.max(has(z)*0.85,0.5)]:hasBy(z),fresh,0,satellite?0.18:1]);}
+    out.push(z,['case',HAS,satellite?Math.max(has(z)*0.85,0.5):has(z),fresh,0,satellite?0.18:1]);}
   return out;}
-// A lake whose reports disagree gets no single color: one average would hide the thin spot. Its dots still show.
-const fillColor=()=>['case',['all',HAS,['!=',['feature-state','mixed'],true]],iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
+// Every lake with a report is shaded, also when its reports disagree: the shading is the core of the map.
+// Thin spots show on top as their own dots and as their own color in the blend.
+const fillColor=()=>['case',HAS,iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
 
 map.on('load',()=>{
   // Free public-domain aerial imagery from the USGS National Map (no key, not the newest photos).
@@ -434,7 +433,7 @@ function setSatellite(on,save=true){
 }
 function syncStates(){
   if(!map.getSource('lakes'))return;
-  for(const l of lakes.values())map.setFeatureState({source:'lakes',sourceLayer:'lakes',id:l.id},{avg:l.avg,mixed:varies(l)});
+  for(const l of lakes.values())map.setFeatureState({source:'lakes',sourceLayer:'lakes',id:l.id},{avg:l.avg});
   map.getSource('dots').setData(dotFC());
 }
 function restyle(){
@@ -474,9 +473,10 @@ function draw(){
   // Lighten the blend where ice roads and other markup are on screen so they read through it.
   const ba=blendAlpha(z)*(markup.onScreen()?0.5:1)*depth.blendFactor(),pa=pinAlpha(z),vb=map.getBounds();
   const visible=reported().filter(l=>l.geom&&!(l.bbox[2]<vb.getWest()||l.bbox[0]>vb.getEast()||l.bbox[3]<vb.getSouth()||l.bbox[1]>vb.getNorth()));
+  // Thin ice that nothing nearby has cleared.
+  const thin=new Set(spots.filter(sp=>!sp.clear).map(sp=>sp.r));
   if(ba>0.01){
     for(const l of visible){
-      if(varies(l)&&pa<=0.01)continue;
       // All four corners, so the box still covers the lake when the map is tilted in 3D.
       const cs=[[0,3],[2,3],[0,1],[2,1]].map(([i,j])=>map.project([l.bbox[i],l.bbox[j]])),xs=cs.map(p=>p.x),ys=cs.map(p=>p.y);
       const x0=Math.max(0,Math.floor(Math.min(...xs))),y0=Math.max(0,Math.floor(Math.min(...ys))),x1=Math.min(W,Math.ceil(Math.max(...xs))),y1=Math.min(H,Math.ceil(Math.max(...ys)));
@@ -484,24 +484,25 @@ function draw(){
       const cell=Math.max(3,Math.min(8,Math.round(Math.sqrt((x1-x0)*(y1-y0)/9000))));
       const gw=Math.ceil((x1-x0)/cell),gh=Math.ceil((y1-y0)/cell);
       const R=radiusAt(z)/mpp(l.center[1],z);
-      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,fresh(r)*trust(r),recency(r.ageH)*trust(r)];})
+      const pts=reports.filter(r=>r.lake===l.id&&trust(r)>0).map(r=>{const s=map.project([r.lon,r.lat]);return [s.x,s.y,r.inches,fresh(r)*trust(r),recency(r.ageH)*trust(r),thin.has(r)];})
         .filter(p=>p[0]>x0-3*R&&p[0]<x1+3*R&&p[1]>y0-3*R&&p[1]<y1+3*R);
       off.width=gw;off.height=gh;
       const img=octx.createImageData(gw,gh),d=img.data;
-      const inv=1/(R*R),W0=0.06,   // the far floor below stays pale: nobody measured there
-        cut=9*R*R,far=varies(l)?0:0.14;   // reports that disagree say nothing about the rest of the lake
+      const inv=1/(R*R),W0=0.06,cut=9*R*R;
       for(let j=0;j<gh;j++){const py=y0+(j+.5)*cell;
         for(let i=0;i<gw;i++){const px=x0+(i+.5)*cell;
           // Colour from newest-first weights; how solid it looks from how recent the reports are.
           let sw=0,s=0,sa=0;
           for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),w=pts[k][3]*g;sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
-          const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
-          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(far+(1-far)*Math.min(1,sa*1.4)));
+          let v=(s+W0*l.avg)/(sw+W0);
+          // Thicker reports next to an uncleared thin spot can't average its color away.
+          for(let k=0;k<pts.length;k++)if(pts[k][5]&&pts[k][2]<v){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd<=cut)v+=(pts[k][2]-v)*Math.exp(-dd*inv);}
+          const c=iceRGB(v),o=(j*gw+i)*4;
+          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.62+0.38*Math.min(1,sa*1.4)));
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
-      // Where reports disagree, the glow waits for the pins that explain it, so good ice never seems to surround a hazard.
-      ctx.globalAlpha=varies(l)?ba*pa:ba;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+      ctx.globalAlpha=ba;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
       ctx.drawImage(off,0,0,gw,gh,x0,y0,gw*cell,gh*cell);
       ctx.restore();
     }
@@ -516,7 +517,6 @@ function draw(){
     const ids=new Set(visible.map(l=>l.id));
     // Oldest first, so the newest pins sit on top. Pins that newer reports have replaced shrink and fade.
     // Thin ice that nothing nearby has cleared goes last, at full size and strength with its number, so it is never the faintest pin.
-    const thin=new Set(spots.filter(sp=>!sp.clear).map(sp=>sp.r));
     const order=[...reports].reverse().sort((a,b)=>thin.has(a)-thin.has(b));
     for(const rp of order){if(!ids.has(rp.lake)||!shown(rp))continue;
       const s=map.project([rp.lon,rp.lat]);if(s.x<-20||s.y<-20||s.x>W+20||s.y>H+20)continue;
