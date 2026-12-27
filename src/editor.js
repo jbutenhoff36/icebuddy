@@ -693,6 +693,7 @@ export function close() {
   o.setSatellite(prevSat, false);
   document.body.classList.remove('editing');
   syncButton();
+  o.unfold?.();
   o.onClose?.();
 }
 export const active = () => !!st;

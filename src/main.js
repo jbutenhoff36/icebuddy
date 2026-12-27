@@ -354,7 +354,7 @@ map.on('load',()=>{
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
   markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id),onPopClose:()=>unfoldAfterPin()});
-  editor.init(map,supabase,{needUser,toast,sendPrivate,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
+  editor.init(map,supabase,{needUser,toast,sendPrivate,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,unfold:unfoldAfterTool,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false),
     onOpen:()=>{navButtons();tips.show('markup');},onClose:()=>{navButtons();tips.left('markup');}});
   setSatellite(store.get('sat')==='on',false);
@@ -691,9 +691,9 @@ $('#sort').addEventListener('change',renderList);
    min: only the top bar, so the whole map shows. The arrow minimizes, and brings back what was there before.
    On phones a map pin (or a markup item) folds the panel to min so its popup has the map; closing the
    popup brings the panel back. Open or minimized (by the arrow) is remembered per device. */
-let sheet='open',sheetBefore='open',pinMin=false;
+let sheet='open',sheetBefore='open',pinMin=false,toolMin=false;
 function setSheet(st,save=true){
-  pinMin=false;
+  pinMin=toolMin=false;
   if(st==='min'&&sheet!=='min')sheetBefore=sheet;
   sheet=st;const pn=$('#panel'),b=$('#sheetBtn'),down=st!=='open';
   pn.classList.toggle('collapsed',down);pn.classList.toggle('min',st==='min');
@@ -702,7 +702,10 @@ function setSheet(st,save=true){
   b.style.transform=st==='min'?'rotate(180deg)':'';
   syncGrab();
   if(save)store.set('list',st==='min'?'closed':'open');}
-const collapse=(c,save=true)=>setSheet(c?(sheet==='min'?'min':'card'):'open',save);
+// A sheet (report, calculator, markup) opened from the list has no lake card to show, so the list folds away
+// until the sheet closes. Without this the panel came back as an empty bar.
+const collapse=(c,save=true)=>{if(c&&sheet==='min')return;if(c&&!selected){setSheet('min',false);toolMin=true;}else setSheet(c?'card':'open',save);};
+function unfoldAfterTool(){if(toolMin&&sheet==='min')setSheet(selected?'card':'open',false);toolMin=false;if(!popFor)unfoldAfterPin();}
 const unfoldTo=()=>sheetBefore==='card'&&selected?'card':'open',unfold=()=>setSheet(unfoldTo());
 $('#sheetBtn').addEventListener('click',()=>sheet==='min'?unfold():setSheet('min'));
 function foldForPin(){if(wide()||sheet==='min')return;setSheet('min',false);pinMin=true;}
@@ -853,7 +856,7 @@ function openForecast(l){
   loadNws(l);tips.show('calc');
   if(!wide())collapse(true,false);
 }
-function closeForecast(){$('#fc').hidden=true;tips.left('calc');giveBack();}
+function closeForecast(){$('#fc').hidden=true;tips.left('calc');unfoldAfterTool();giveBack();}
 $('#fcClose').addEventListener('click',closeForecast);
 /* Side sheets and the pin popup: move the keyboard to their title when they open, and back to where it was when they
    close. The number box isn't focused on its own, because that throws the phone's keyboard over half the sheet. */
@@ -1170,7 +1173,7 @@ $('#locBtn').addEventListener('click',async()=>{
 let rpLake=null,photoBlob=null,editing=null,photoKept=false;
 function openReport(l){
   needUser('Sign in to report ice',()=>{
-    endEdit();
+    endEdit();setAdding(false);
     rpLake=l||(selected?lakes.get(selected):null)||null;
     $('#rpLake').textContent=rpLake?`On ${label(rpLake)}${rpLake.county?' · '+rpLake.county+' County':''}. Use your GPS spot or pick the spot on the map.`
       :'We’ll find the lake from your GPS spot or where you tap on the map.';
@@ -1178,7 +1181,7 @@ function openReport(l){
     tips.show('report');
   });
 }
-function closeReport(){tips.left('report');$('#rp').hidden=true;setAdding(false);endEdit();thickMsg('');giveBack();}
+function closeReport(){tips.left('report');$('#rp').hidden=true;setAdding(false);endEdit();thickMsg('');unfoldAfterTool();giveBack();}
 
 /* Editing your own report: the same sheet, filled in. The spot and time stay put (they're what others confirmed);
    to move a report, delete it and post it again. The database keeps the rules: only the poster can change it,
