@@ -121,7 +121,7 @@ body.editing #zoom #theme{display:none}
   body.adding #toast{bottom:calc(max(var(--sheet-h,0px),var(--bot)) + 34px);top:auto}
 
   /* Tips: just above the sheet, clear of the key and the map buttons. */
-  #pageTip:not(.inline){top:auto;bottom:min(calc(var(--sheet-h,0px) + 32px),calc(100% - var(--top) - 190px));width:calc(100% - 24px);max-width:420px}
+  #pageTip:not(.inline){top:auto;bottom:min(calc(var(--sheet-h,0px) + 10px),calc(100% - var(--top) - 190px));width:calc(100% - 24px);max-width:420px}
   #app:has(#rp:not([hidden]):not(.peek),#fc:not([hidden])) #pageTip:not(.inline){bottom:auto;top:calc(max(12px,var(--top) + 6px))}
 
   /* Sheets end above the phone's own buttons, with the sheet's color carried on behind them, so text never scrolls under them. */
@@ -285,3 +285,10 @@ body.editing #zoom #theme{display:none}
 }
 
 #pop .nearhaz{color:var(--bad);font-weight:600}
+#fcLake{padding-right:36px}
+@media (max-width:760px){#app:has(#pageTip:not([hidden]):not(.inline)) #attr{display:none}}
+@media (min-width:761px) and (max-width:1000px){
+  /* The tip and the picked dates stay clear of the map buttons. */
+  #pageTip:not(.inline){left:calc(50% + 158px);width:min(300px,calc(100% - 520px))}
+  #mode:has(.hist:not([hidden])) .sbar,#mode:has(.hist:not([hidden])) #sbarTxt{display:none}
+}

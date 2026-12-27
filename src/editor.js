@@ -247,12 +247,12 @@ function details() {
   const note = el('input'); note.maxLength = 280; note.value = m?.note || '';
   note.placeholder = st.kind === 'hazard' ? 'Spring hole, stay 100 yards away' : 'Anything people should know';
   f.append(field('Note (optional)', note));
-  // New markup starts private; people choose Public themselves.
-  let vis = m?.visibility || 'private', save = null;
+  // New markup starts private; people choose Public themselves. A hazard is a warning, so it starts public.
+  let vis = m?.visibility || (st.kind === 'hazard' ? 'public' : 'private'), save = null;
   const seg = el('div', 'seg ed-vis'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Who can see it');
   const visTxt = el('p', 'ed-note');
   const setVis = v => { vis = v; seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
-    visTxt.textContent = v === 'public' ? 'Everyone can see it. Only you can change it.' : 'Only you can see it. Switch to Public to share it.'; if (save && !m) save.textContent = v === 'public' ? 'Share with everyone' : 'Save for me'; };
+    visTxt.textContent = v === 'public' ? (st.kind === 'hazard' && !m ? 'Everyone can see it, so it warns others. Only you can change it.' : 'Everyone can see it. Only you can change it.') : 'Only you can see it. Switch to Public to share it.'; if (save && !m) save.textContent = v === 'public' ? 'Share with everyone' : 'Save for me'; };
   for (const [v, txt] of [['private', 'Private'], ['public', 'Public']]) { const b = el('button', null, txt); b.type = 'button'; b.dataset.v = v; b.onclick = () => setVis(v); seg.append(b); }
   setVis(vis);
   const vl = el('div', 'fl'); vl.append(el('span', null, 'Who can see it'), seg); f.append(vl, visTxt);
@@ -261,7 +261,7 @@ function details() {
   const say = (t, err = false) => { msg.textContent = t; msg.classList.toggle('err', err); };
   const row = el('div', 'ed-row');
   row.append(btn('Back', '', () => { st.step = 'draw'; render(); }), el('span', 'grow'));
-  save = el('button', 'btn primary', m ? 'Save changes' : 'Save for me'); save.type = 'submit'; row.append(save);
+  save = el('button', 'btn primary', m ? 'Save changes' : vis === 'public' ? 'Share with everyone' : 'Save for me'); save.type = 'submit'; row.append(save);
   f.append(msg, row);
   f.onsubmit = async e => {
     e.preventDefault();

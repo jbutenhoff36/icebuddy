@@ -334,7 +334,7 @@ function fillOpacity(){
   const stops=[5,5.6,6,6.6,7,7.2,7.6,8,8.4,8.6,9,9.6,10];
   const out=['interpolate',['linear'],['zoom']];
   for(const z of stops){const fresh=Number.isInteger(z)&&ZMIN[z-1]?['<',['get','acres'],ZMIN[z-1]]:false;
-    out.push(z,['case',HAS,satellite?Math.max(has(z)*0.85,0.5):hasBy(z),fresh,0,satellite?0.18:1]);}
+    out.push(z,['case',HAS,satellite?['case',['>=',['get','acres'],50000],0.32,Math.max(has(z)*0.85,0.5)]:hasBy(z),fresh,0,satellite?0.18:1]);}
   return out;}
 const fillColor=()=>['case',HAS,iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
 
@@ -891,8 +891,8 @@ async function loadNws(l){
 }
 function openForecast(l){
   fcLakeRef=l;$('#fcLake').textContent=label(l)+(l.county?' · '+l.county+' County':'');
-  $('#fcStart').value=l.avg!=null?fmt(l.avg):4;
-  if(varies(l))$('#fcLake').textContent+=`. Reports here run from ${rangeIn(l.min,l.max)}, so this starts at the average. Try the thinnest too.`;
+  $('#fcStart').value=l.avg==null?4:fmt(varies(l)?l.min:l.avg);
+  if(varies(l))$('#fcLake').textContent+=`. Reports here run from ${rangeIn(l.min,l.max)}, so this starts at the thinnest.`;
   fcTemps=PRESETS.normal.slice();markPreset('normal');buildDays();runForecast();$('#fc').hidden=false;focusTitle('#fcTitle');
   loadNws(l);tips.show('calc');
   if(!wide())collapse(true,false);
@@ -972,7 +972,7 @@ function showPop(r,focus=true){popFor=r;pop.replaceChildren();
     a.append(document.createTextNode('Watch video'));a.setAttribute('aria-label',`Watch the video with this report on ${site} (opens in a new tab)`);
     pop.append(a);}}
   // Open water or thin ice someone marked close by matters as much as this one number.
-  const near=el('p','warn nearhaz');near.hidden=true;pop.append(near);nearHazard(r,near);
+  const near=el('p','warn nearhaz');near.hidden=true;v.after(near);nearHazard(r,near);
   pop.append(el('p','warn','Posted by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   const pa=el('div','popacts');
   const sh=el('button','btn','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
@@ -1017,15 +1017,21 @@ function hidePop(){popFor=null;pop.hidden=true;tips.left('pin');}
 const APP_TEXT='Free ice-thickness reports for Minnesota lakes. See what people measured and add your own.';
 function shareApp(){openShare({url:shareLink(),title:'IceBuddy',text:APP_TEXT,heading:'Share IceBuddy',
   lead:'Send IceBuddy to a friend, post it to your fishing group, or let someone scan the code.'});}
-function shareLake(l){const name=label(l);
-  const text=l.avg!=null?`${name}: about ${fmt(l.avg)} in of ice from ${l.n} ${l.n===1?'report':'reports'} on IceBuddy. Ice is never guaranteed safe.`
+// What a friend must not miss when they only read the message: thin reports and hazards someone marked.
+async function cautions(l,range=true){
+  const hs=l.bbox?await Promise.race([markup.hazardsOn(l.id,l.bbox),new Promise(r=>setTimeout(r,1500,[]))]):[];
+  const names=[...new Set(hs.map(h=>(h.name||'a hazard').toLowerCase()))].slice(0,2);
+  return (range&&varies(l)?`Reports on the lake run from ${rangeIn(l.min,l.max)}. `:'')+(names.length?`Marked on the lake: ${names.join(' and ')}. `:'');
+}
+async function shareLake(l){const name=label(l),care=l.avg!=null?await cautions(l,false):'';
+  const text=l.avg!=null?`${name}: ${varies(l)?rangeIn(l.min,l.max):`about ${fmt(l.avg)} in`} of ice from ${l.n} ${l.n===1?'report':'reports'} on IceBuddy. ${care}Ice is never guaranteed safe.`
     :`Ice reports for ${name} on IceBuddy.`;
   openShare({url:shareLink(l.id),title:name+' ice on IceBuddy',text,heading:'Share '+name,signName:name,
     lead:'The link opens IceBuddy right on this lake, with the latest reports.'});}
-function shareReport(r){const name=label(lakeInfo(r.lake)),when=new Date(refT()-r.ageH*3.6e6);
+async function shareReport(r){const name=label(lakeInfo(r.lake)),care=await cautions(lakeInfo(r.lake)),when=new Date(refT()-r.ageH*3.6e6);
   const day=when.toLocaleDateString(undefined,{month:'short',day:'numeric'});
   openShare({url:shareLink(r.lake,r.id),title:name+' ice report on IceBuddy',
-    text:`${fmt(r.inches)} in of ice reported on ${name} (${day}) on IceBuddy. Ice is never guaranteed safe.`,
+    text:`${fmt(r.inches)} in of ice reported on ${name} (${day}) on IceBuddy. ${care}Ice is never guaranteed safe.`,
     heading:'Share this report',signName:name,lead:`The link opens ${name} on this ${fmt(r.inches)} in report.`});}
 /* Private markup to friends: one link per lake (see supabase/migrations/20261213_markup_friend_links.sql). */
 async function sendPrivate(lakeId){
