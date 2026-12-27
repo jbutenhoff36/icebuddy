@@ -15,7 +15,7 @@ const TOOLS = [
   { kind: 'trail', label: 'Snowmobile / ATV trail', short: 'Trail', shape: 'line', hint: 'Tap along the trail to add points. Drag a point to move it.' },
   { kind: 'ridge', label: 'Pressure ridge', short: 'Ridge', shape: 'line', hint: 'Tap along the ridge or heave. Drag a point to move it.' },
   { kind: 'bridge', label: 'Bridge / crossing', short: 'Bridge', shape: 'line', hint: 'Tap both ends of the bridge, or tap once for a spot.' },
-  { kind: 'hazard', label: 'Hazard', shape: 'point', hint: 'Tap the hazard. Switch to Area to outline a bigger spot.' },
+  { kind: 'hazard', label: 'Hazard', shape: 'point', hint: 'Tap the hazard. Switch to Outline for a bigger spot.' },
   { kind: 'area', label: 'Area', shape: 'poly', hint: 'Tap around the edge of the area. Fish house villages, parking, and so on.' },
   { kind: 'label', label: 'Text label', short: 'Label', shape: 'point', hint: 'Tap where the name should go.' },
   // Only offered for a recorded or imported track, which can also be saved as a road, trail or ridge.
@@ -133,6 +133,9 @@ function lakeAtPoint(pt) {
 // While drawing, the lake is where the first point went; otherwise the lake in the middle of the screen.
 function curLake() {
   if (st?.lake && (st.pts.length || st.editing)) return st.lake;
+  // The lake that was picked, until the person moves the map. Its middle is often covered by a sheet or is an island,
+  // and going by the screen alone named a neighbouring lake.
+  if (st?.picked) return st.picked;
   const c = map.getContainer(), x = c.clientWidth / 2, y = c.clientHeight / 2;
   // Middle of the screen, or failing that the nearest lake close to it. Land in the middle means no lake.
   return lakeAtPoint([x, y]) || lakeAtPoint([[x - 50, y - 50], [x + 50, y + 50]]) || null;
@@ -146,7 +149,7 @@ function btn(text, cls, on) { const b = el('button', 'btn ' + (cls || ''), text)
 function sheetHead(title, sub) {
   const h = el('div', 'ed-head');
   const t = el('div', 'ed-title'); t.append(el('b', null, title)); if (sub) t.append(el('span', null, sub));
-  const x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Stop marking up'); x.onclick = () => close();
+  const x = el('button', 'x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Stop marking up'); x.onclick = () => tryClose();
   h.append(t, x); return h;
 }
 function drawPick() { stopRec(); Object.assign(st, { step: 'pick', kind: null, pts: [], sel: -1, lake: null, lakes: null, gps: false, editing: null }); render(); drawSheet(); }
@@ -196,19 +199,20 @@ function drawSheet() {
   sheet.append(el('p', 'ed-hint', st.gps ? (st.lake ? 'Save it as a GPS track, or pick Road or Trail above. Drag a point to fix a GPS jump.'
       : 'Checking which lake this is on… It has to cross a lake to be saved.')
     : far ? 'Tap the spot on the lake where you want to start. The map will zoom in.'
+    : st.shape !== 'point' && st.pts.length && st.pts.length < (st.shape === 'poly' ? 3 : 2) ? (st.shape === 'poly' ? 'Keep tapping around the edge. An area needs at least 3 points.' : 'Now tap the next spot along the line. A line needs at least 2 points.')
     : st.pts.length && st.shape !== 'point' ? 'Tap a hollow dot to add a point between two others. Tap a point to select it.' : hint));
   const warn = offNote(); if (warn) sheet.append(warn);
   const row = el('div', 'ed-row');
   if (st.kind === 'hazard' && !st.editing) {
     const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Hazard shape');
-    for (const [v, txt] of [['point', 'Spot'], ['poly', 'Area']]) {
+    for (const [v, txt] of [['point', 'Spot'], ['poly', 'Outline']]) {
       const b = el('button', null, txt); b.type = 'button'; b.setAttribute('aria-pressed', String(st.shape === v));
       b.onclick = () => { st.shape = v; st.pts = v === 'point' ? st.pts.slice(0, 1) : st.pts; st.sel = -1; store.set('hazShape', v); render(); };
       seg.append(b);
     }
     row.append(seg);
   }
-  if (st.sel >= 0) row.append(btn('Delete point', '', () => { st.pts.splice(st.sel, 1); st.sel = -1; render(); }));
+  if (st.sel >= 0 && st.shape !== 'point') row.append(btn('Delete point', '', () => { st.pts.splice(st.sel, 1); st.sel = -1; render(); }));
   else if (st.pts.length && st.shape !== 'point' && !st.gps) row.append(btn('Undo', '', () => { st.pts.pop(); render(); }));
   row.append(el('span', 'grow'));
   if (st.editing) row.append(btn('Cancel', '', () => close()));
@@ -231,7 +235,18 @@ function details() {
   const field = (label, input) => { const l = el('label', 'fl'); l.append(el('span', null, label), input); return l; };
   const name = el('input'); name.maxLength = 60; name.value = m?.name || '';
   name.placeholder = { road: 'Main Road', trail: 'Trail 7', ridge: 'Big ridge', bridge: 'North bridge', hazard: 'Open water', area: 'Fish house village', label: 'Walleye Flats', track: 'Drive out to the village' }[st.kind];
-  f.append(field(st.kind === 'label' ? 'Text to show' : 'Name (optional)', name));
+  f.append(field(st.kind === 'label' ? 'Text to show' : st.kind === 'hazard' ? 'What is it?' : 'Name (optional)', name));
+  if (st.kind === 'hazard') {
+    // One tap names the common ones, so nobody types in the cold.
+    const picks = el('div', 'ed-picks'); picks.setAttribute('role', 'group'); picks.setAttribute('aria-label', 'Common hazards');
+    const paint = () => picks.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === name.value.trim())));
+    for (const t of ['Open water', 'Thin ice', 'Big crack', 'Slush']) {
+      const b = el('button', 'btn sm', t); b.type = 'button';
+      b.onclick = () => { name.value = name.value.trim() === t ? '' : t; paint(); };
+      picks.append(b);
+    }
+    name.addEventListener('input', paint); paint(); f.append(picks);
+  }
   let veh = null;
   if (HAS_VEHICLE.has(st.kind)) {
     veh = el('select');
@@ -243,12 +258,12 @@ function details() {
   const note = el('input'); note.maxLength = 280; note.value = m?.note || '';
   note.placeholder = st.kind === 'hazard' ? 'Spring hole, stay 100 yards away' : 'Anything people should know';
   f.append(field('Note (optional)', note));
-  // New markup starts private; people choose Public themselves.
-  let vis = m?.visibility || 'private';
+  // New markup starts private; people choose Public themselves. A hazard is a warning, so it starts public.
+  let vis = m?.visibility || (st.kind === 'hazard' ? 'public' : 'private'), save = null;
   const seg = el('div', 'seg ed-vis'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Who can see it');
   const visTxt = el('p', 'ed-note');
   const setVis = v => { vis = v; seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
-    visTxt.textContent = v === 'public' ? 'Everyone can see it. Only you can change it.' : 'Only you can see it. Switch to Public to share it.'; };
+    visTxt.textContent = v === 'public' ? (st.kind === 'hazard' && !m ? 'Everyone can see it, so it warns others. Only you can change it.' : 'Everyone can see it. Only you can change it.') : 'Only you can see it. Switch to Public to share it.'; if (save && !m) save.textContent = v === 'public' ? 'Share with everyone' : 'Save for me'; };
   for (const [v, txt] of [['private', 'Private'], ['public', 'Public']]) { const b = el('button', null, txt); b.type = 'button'; b.dataset.v = v; b.onclick = () => setVis(v); seg.append(b); }
   setVis(vis);
   const vl = el('div', 'fl'); vl.append(el('span', null, 'Who can see it'), seg); f.append(vl, visTxt);
@@ -257,7 +272,7 @@ function details() {
   const say = (t, err = false) => { msg.textContent = t; msg.classList.toggle('err', err); };
   const row = el('div', 'ed-row');
   row.append(btn('Back', '', () => { st.step = 'draw'; render(); }), el('span', 'grow'));
-  const save = el('button', 'btn primary', m ? 'Save changes' : 'Save'); save.type = 'submit'; row.append(save);
+  save = el('button', 'btn primary', m ? 'Save changes' : vis === 'public' ? 'Share with everyone' : 'Save for me'); save.type = 'submit'; row.append(save);
   f.append(msg, row);
   f.onsubmit = async e => {
     e.preventDefault();
@@ -482,9 +497,9 @@ function reviewTrack(raw, from) {
   Object.assign(st, { step: 'draw', kind: 'track', shape: 'line', pts, sel: -1, gps: true, editing: null, lake: null, lakes: null });
   let w = 180, s = 90, e = -180, n = -90;
   for (const [x, y] of pts) { w = Math.min(w, x); s = Math.min(s, y); e = Math.max(e, x); n = Math.max(n, y); }
-  const top = Math.max(sheet.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top, 140) + 40;
+  const side = besideMap(), top = side ? 30 : Math.max(sheet.getBoundingClientRect().bottom - map.getContainer().getBoundingClientRect().top, 140) + 40;
   map.stop();
-  map.fitBounds([[w, s], [e, n]], { padding: { top, bottom: 50, left: 40, right: 70 }, maxZoom: 16, duration: 0 });
+  map.fitBounds([[w, s], [e, n]], { padding: { top, bottom: 50, left: side || 40, right: side ? 120 : 70 }, maxZoom: 16, duration: 0 });
   render();
   // Which lakes it crosses, from the lake tiles once they're drawn at the new view.
   map.once('idle', () => {
@@ -519,10 +534,11 @@ export function checkActions(m, box, fake) {
     o.toast(kind === 'good' ? 'Thanks. It shows as checked today.' : 'Thanks. People will see there’s a problem.', 3500);
     markup.reload(); return true;
   };
-  const good = el('button', 'btn sm primary', 'Still good'); good.type = 'button';
+  // On a hazard, "Still good" could read as safe ice, so it asks whether the hazard is still there.
+  const good = el('button', 'btn sm primary', m.kind === 'hazard' ? 'Still there' : 'Still good'); good.type = 'button';
   good.title = 'You were just there and it matches';
   good.onclick = () => o.needUser('Sign in to confirm markup', async () => { good.disabled = true; await send('good'); good.disabled = false; });
-  const bad = el('button', 'btn sm', 'Problem here'); bad.type = 'button';
+  const bad = el('button', 'btn sm', m.kind === 'hazard' ? 'Not right' : 'Problem here'); bad.type = 'button';
   bad.onclick = () => o.needUser('Sign in to report a problem', () => {
     if (box.querySelector('.mkclose')) return;
     const f = el('form', 'mkclose');
@@ -579,6 +595,8 @@ function hit(e, layer, pad = 12) {
   const p = e.point;
   return map.queryRenderedFeatures([[p.x - pad, p.y - pad], [p.x + pad, p.y + pad]], { layers: [layer] })[0] || null;
 }
+// On a sideways phone the tools stand to the left of the map. Returns the room they take there, or 0.
+const besideMap = () => matchMedia('(max-height:520px) and (min-width:761px)').matches ? sheet.offsetLeft + sheet.offsetWidth + 16 : 0;
 export function click(e) {
   if (!st) return false;
   if (justDragged) { justDragged = false; return true; }
@@ -586,10 +604,25 @@ export function click(e) {
   const ll = [e.lngLat.lng, e.lngLat.lat];
   // Too far out to place things accurately: zoom in on that spot first.
   if (map.getZoom() < 12.5) {
-    map.easeTo({ center: e.lngLat, zoom: 14, duration: 700 });
+    // A tap well away from any lake would only zoom in on empty land.
+    // A tap just off the shore counts as the nearest water, since 10 pixels can be miles out here.
+    let to = e.lngLat;
+    if (map.getLayer('water')) {
+      const { x, y } = e.point, wet = (dx, dy) => map.queryRenderedFeatures([x + dx, y + dy], { layers: ['water'] }).length > 0;
+      let at = wet(0, 0) ? [0, 0] : null;
+      for (let r = 4; !at && r <= 20; r += 4) for (let a = 0; a < 16 && !at; a++) {
+        const c = Math.cos(a * Math.PI / 8), s = Math.sin(a * Math.PI / 8);
+        // A little past the shore, so the lake is in view after zooming in.
+        if (wet(c * r, s * r)) at = wet(c * (r + 4), s * (r + 4)) ? [c * (r + 4), s * (r + 4)] : [c * r, s * r];
+      }
+      if (!at) { o.toast('That spot is on land. Tap the lake.'); return true; }
+      if (at[0] || at[1]) to = map.unproject([x + at[0], y + at[1]]);
+    }
+    map.easeTo({ center: to, zoom: 14, duration: 700 });
     o.toast('Zoomed in so you can place it exactly. Now tap again.');
     return true;
   }
+  o.toast('');
   const v = hit(e, 'ed-vtx');
   if (v) { const i = v.properties.i; st.sel = st.sel === i ? -1 : i; render(); return true; }
   const mid = hit(e, 'ed-mid', 10);
@@ -634,7 +667,7 @@ function startDrag(e) {
 
 /* ---------- open / close ---------- */
 let prevSat = false;
-function open(existing, suggest = false) {
+function open(existing, suggest = false, forLake = false) {
   o.needUser(suggest ? 'Sign in to suggest a change' : 'Sign in to mark up lakes', () => {
     markup.closePop();
     if (!st) {
@@ -643,7 +676,7 @@ function open(existing, suggest = false) {
       o.collapse(true, false);
       document.body.classList.add('editing');
     }
-    st = { step: 'pick', pts: [], sel: -1, kind: null, lake: null, suggest };
+    st = { step: 'pick', pts: [], sel: -1, kind: null, lake: null, suggest, picked: lake };
     if (!suggest) getSuggestions().then(() => { if (st?.step === 'pick') drawSheet(); });
     sheet.hidden = false;
     if (existing) {
@@ -653,12 +686,27 @@ function open(existing, suggest = false) {
       // Bring the lake into view. Big lakes stay zoomed out; the first tap zooms in on the spot.
       if (lake?.bbox) {
         const b = lake.bbox, c = map.getCenter(), inLake = c.lng > b[0] && c.lng < b[2] && c.lat > b[1] && c.lat < b[3];
-        if (!inLake) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 60, bottom: 260, left: 30, right: 70 }, maxZoom: 15, duration: 900 });
+        // The toolbar covers the top of the map, so the lake goes in the part below it.
+        const H = map.getContainer().clientHeight, side = besideMap(), top = side ? 24 : Math.min(H * 0.6, sheet.offsetTop + sheet.offsetHeight + 16);
+        if (forLake || !inLake) map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top, bottom: 40, left: side || 30, right: side ? 150 : innerWidth > 760 ? 110 : 130 }, maxZoom: 15, duration: 900 });
       }
     }
     render(); syncButton();
     o.onOpen?.();
   });
+}
+/* Closing with something drawn throws it away, so the first try says so and the second one does it.
+   (A GPS recording is kept on the phone, so it never asks.) */
+let sureUntil = 0;
+export function tryClose() {
+  const drawn = st && st.step !== 'rec' && !st.editing && st.pts.length > 0;
+  if (drawn && Date.now() > sureUntil) {
+    sureUntil = Date.now() + 5000;
+    o.toast('This isn’t saved yet. Close again to throw it away.', 5000);
+    return;
+  }
+  sureUntil = 0;
+  close();
 }
 export function close() {
   if (!st) return;
@@ -671,6 +719,7 @@ export function close() {
   o.setSatellite(prevSat, false);
   document.body.classList.remove('editing');
   syncButton();
+  o.unfold?.();
   o.onClose?.();
 }
 export const active = () => !!st;
@@ -685,7 +734,7 @@ function syncButton() {
   fab.setAttribute('aria-label', t); fab.title = t;
 }
 export function setLake(l) { lake = l || null; syncButton(); }
-export function openForLake(l) { if (l) lake = l; open(); }
+export function openForLake(l) { if (l) lake = l; open(null, false, true); }
 
 /* ---------- owner actions on a markup popup ---------- */
 export function ownerActions(m, box) {
@@ -694,7 +743,7 @@ export function ownerActions(m, box) {
     if (mine.length && box.isConnected) box.append(suggestionBox(m, mine));
   });
   const row = el('div', 'mkacts');
-  const still = el('button', 'btn sm primary', 'Still good'); still.type = 'button';
+  const still = el('button', 'btn sm primary', m.kind === 'hazard' ? 'Still there' : 'Still good'); still.type = 'button';
   still.title = 'Mark it as checked today';
   still.onclick = async () => {
     still.disabled = true;
@@ -759,6 +808,7 @@ export function init(m, sb, options) {
   sheet = $('#ed'); fab = $('#edFab');
   addLayers();
   // The title follows the lake in the middle of the screen until you place a first point.
+  map.on('movestart', e => { if (st && e.originalEvent) st.picked = null; });
   map.on('moveend', () => checkOff());
   map.on('moveend', () => { if (st && (st.step === 'pick' || (st.step === 'draw' && !st.pts.length))) drawSheet(); else if (st?.step === 'draw') drawBar(); });
   new ResizeObserver(() => document.documentElement.style.setProperty('--edh', (sheet.hidden ? 0 : sheet.offsetHeight) + 'px')).observe(sheet);
@@ -770,7 +820,7 @@ export function init(m, sb, options) {
   fab.onclick = () => open();
   document.addEventListener('keydown', e => {
     if (!st || e.target.closest('input,select,textarea')) return;
-    if (e.key === 'Escape') { if (st.sel >= 0) { st.sel = -1; render(); } else close(); }
+    if (e.key === 'Escape') { if (st.sel >= 0) { st.sel = -1; render(); } else tryClose(); }
     if ((e.key === 'Backspace' || e.key === 'Delete') && st.step === 'draw' && st.sel >= 0) { st.pts.splice(st.sel, 1); st.sel = -1; render(); }
     if (e.key === 'z' && (e.ctrlKey || e.metaKey) && st.step === 'draw') { st.pts.pop(); render(); }
   });

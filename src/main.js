@@ -1,8 +1,7 @@
 import maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { supabase } from './supabase.js';
-import './errors.js';
+import { logError } from './errors.js';
 import * as markup from './markup.js';
 import * as editor from './editor.js';
 import {checkVideo} from './video.js';
@@ -11,14 +10,19 @@ import * as depth from './depth.js';
 import { openShare, initShare, shareLink } from './share.js';
 import * as native from './native.js';
 import * as tips from './tips.js';
-import './style.css';
-import './a11y.css';
+import { readWhole } from './tiles.js';
+import { savedOutlines, saveOutlines, queue, newId } from './device.js';
 
 const $=s=>document.querySelector(s);
 native.start();
 /* small per-device settings */
 const store={get(k){try{return localStorage.getItem('icebuddy.'+k);}catch(e){return null;}},set(k,v){try{localStorage.setItem('icebuddy.'+k,v);}catch(e){}}};
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+/* On phones the panel is a bottom sheet and the map credits line sits just above it. Put the sheet in its
+   saved state and start tracking its height now, before the lake data loads, so the credits line isn't
+   drawn halfway up the screen for the first few seconds and then jumps down. */
+{const pn=$('#panel');if(pn){if(store.get('list')==='closed')pn.classList.add('collapsed','min');
+  if(window.ResizeObserver)new ResizeObserver(()=>document.documentElement.style.setProperty('--sheet-h',pn.offsetHeight+'px')).observe(pn);}}
 
 /* ---------- load data ---------- */
 const BASE=import.meta.env.BASE_URL+'data/mn/';
@@ -26,9 +30,11 @@ let IDX,BORDERS;
 try{
   [IDX,BORDERS]=await Promise.all([fetch(BASE+'lake_index.json').then(r=>r.json()),fetch(BASE+'borders.json').then(r=>r.json())]);
   $('#lbar').style.width='60%';
-}catch(e){$('#ltxt').textContent='The lake data did not load. Check your connection and reload.';throw e;}
+}catch(e){$('#ltxt').textContent='The lake data did not load. Check your connection and reload.';$('#ltxt').dataset.set='1';throw e;}
 // Tiles are read straight from the .pmtiles file with range requests, so only what is on screen downloads.
 const protocol=new Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
+// In the phone apps the built-in file server can't answer those range requests, so read the files whole there.
+if(native.isNative)readWhole(protocol,['lakes.pmtiles','contours.pmtiles'].map(f=>new URL(BASE+f,location.href).href));
 /* USGS returns plain white where it has no imagery (Canada, Lake Superior). JPEG blurs that white
    into a ragged off-white fringe at the edge of its coverage. Turn the pure white see-through, then
    grow that hole a few pixels into the pale fringe beside it, so the Landsat layer underneath shows
@@ -39,7 +45,7 @@ maplibregl.addProtocol('usgs',async(params,abort)=>{
   if(!r.ok)throw new Error('tile '+r.status);
   const buf=await r.arrayBuffer();
   try{const bmp=await createImageBitmap(new Blob([buf]));
-    const w=bmp.width,h=bmp.height,c=new OffscreenCanvas(w,h),x=c.getContext('2d');x.drawImage(bmp,0,0);
+    const w=bmp.width,h=bmp.height,c=new OffscreenCanvas(w,h),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0);
     const img=x.getImageData(0,0,w,h),d=img.data,n=w*h,hole=new Uint8Array(n);let hit=0;
     for(let i=0;i<n;i++){const k=i*4;if(d[k]>=NOIMG&&d[k+1]>=NOIMG&&d[k+2]>=NOIMG){hole[i]=1;hit++;}}
     if(!hit)return {data:buf};
@@ -72,7 +78,7 @@ loadColors();
 const INDEX=new Map(IDX.lakes.map(r=>[r[0],{id:r[0],name:r[1],county:r[2],center:[r[3],r[4]],bbox:r[5],acres:r[6]}]));
 // Counts come from the data so they stay right after each lake rebuild.
 $('#loading b').textContent=`Loading ${IDX.lakes.length.toLocaleString()} Minnesota lakes…`;
-$('#q').placeholder=`Search ${IDX.lakes.filter(r=>r[1]).length.toLocaleString()} named Minnesota lakes`;
+$('#q').placeholder=`Search ${IDX.lakes.filter(r=>r[1]).length.toLocaleString()} Minnesota lakes`;
 const lakes=new Map();               // lakes we know about this session (reported or selected)
 function lakeInfo(id,props){
   if(lakes.has(id))return lakes.get(id);
@@ -81,6 +87,10 @@ function lakeInfo(id,props){
   lakes.set(id,l);return l;
 }
 const label=l=>l.name||'Unnamed lake';
+// Many Minnesota lakes share a name (Mud Lake: 175 of them), so those rows say the county too,
+// unless this is the big one everyone means, at least 5 times the size of the next.
+const nameAcres=new Map();for(const l of INDEX.values())if(l.name)(nameAcres.get(l.name)||nameAcres.set(l.name,[]).get(l.name)).push(l.acres||0);
+const sharedName=l=>{const a=nameAcres.get(l.name);return a?.length>1&&a.some((x,i)=>x*5>(l.acres||0)&&i!==a.indexOf(l.acres||0));};
 const geomWait=new Map();
 function fillBox(l){
   if(!l.bbox){let b=[180,90,-180,-90];for(const p of l.geom)for(const [x,y] of p[0]){b=[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],x),Math.max(b[3],y)];}l.bbox=b;}
@@ -91,11 +101,15 @@ async function loadGeoms(ls){
   const need=ls.filter(l=>!l.geom&&!geomWait.has(l.id));
   for(let i=0;i<need.length;i+=200){
     const part=need.slice(i,i+200);
-    const p=supabase.rpc('lake_outlines',{ids:part.map(l=>l.id)}).then(({data,error})=>{
+    const use=m=>{for(const l of part){const g=m.get(l.id);if(g){l.geom=g.type==='Polygon'?[g.coordinates]:g.coordinates;fillBox(l);}}};
+    // Outlines this phone already has come from its own storage; only the rest are downloaded.
+    const p=(async()=>{
+      use(await savedOutlines(part.map(l=>l.id)));
+      const ids=part.filter(l=>!l.geom).map(l=>l.id);if(!ids.length)return;
+      const {data,error}=await supabase.rpc('lake_outlines',{ids});
       if(error)throw error;
-      const m=new Map(data.map(r=>[r.id,r.geojson]));
-      for(const l of part){const g=m.get(l.id);if(g){l.geom=g.type==='Polygon'?[g.coordinates]:g.coordinates;fillBox(l);}}
-    }).catch(e=>{console.warn('outlines',e);for(const l of part)geomWait.delete(l.id);});
+      const m=new Map(data.map(r=>[r.id,r.geojson]));use(m);saveOutlines(m);
+    })().catch(e=>{console.warn('outlines',e);for(const l of part)if(!l.geom)geomWait.delete(l.id);});
     for(const l of part)geomWait.set(l.id,p);
   }
   await Promise.all(ls.map(l=>geomWait.get(l.id)));
@@ -110,6 +124,9 @@ const live=()=>['now','day','week','all'].includes(range.mode);
 // In a past range, ages count back from the newest report in it, so the map shades it like it looked that day.
 let histRef=0;
 const refT=()=>isHist()?histRef:Date.now();
+// Older than 4 days, also when picked dates run up to today. Past dates are history, so nothing in them counts as old.
+const trueAge=l=>l.newest+(refT()?(Date.now()-refT())/3.6e6:0);   // hours since the newest report, also in past dates
+const isStale=l=>range.to>=dayStart(Date.now())&&trueAge(l)>96;
 const dayStart=d=>{const x=new Date(d);x.setHours(0,0,0,0);return x.getTime();};
 const ymd=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const parseYmd=v=>{const [y,m,d]=v.split('-').map(Number);return new Date(y,m-1,d).getTime();};
@@ -138,7 +155,18 @@ function rangeTxt(){
   if(a.getFullYear()!==b.getFullYear()||a.getFullYear()!==new Date().getFullYear())o.year='numeric';
   return a.toLocaleDateString(undefined,o)+' – '+b.toLocaleDateString(undefined,o);
 }
-const OFFLINE_KEY='icebuddy.offlineReports';let offlineToast=false;
+const OFFLINE_KEY='icebuddy.offlineReports';
+/* What the list is showing when the newest reports can't load: 0 is fine, a time means "saved copy from then",
+   'none' means nothing loaded. The note stays up until fresh reports arrive, so old ice never passes for new. */
+let offState=0;
+function setOffline(s){
+  offState=s;const p=$('#offNote');p.replaceChildren();p.hidden=!s;if(!s)return;
+  const when=s!=='none'&&new Date(s).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+  p.append(el('span',null,(navigator.onLine?'Couldn’t load new reports.':'No signal.')+(when?` These were saved ${when}.`:' Reports aren’t showing.')));
+  const b=el('button','link','Try again');b.type='button';
+  b.onclick=async()=>{b.disabled=true;b.textContent='Trying…';await refresh();if(offState){toast('Still can’t load new reports.');$('#offNote button')?.focus();}};
+  p.append(' ',b);
+}
 function saveOffline(data){try{localStorage.setItem(OFFLINE_KEY,JSON.stringify({at:Date.now(),data}));}catch(e){}}
 function offlineReports(){try{const o=JSON.parse(localStorage.getItem(OFFLINE_KEY)||'null');
   return o&&Date.now()-o.at<30*864e5&&Array.isArray(o.data)?o:null;}catch(e){return null;}}
@@ -164,10 +192,11 @@ async function loadReports(opts={}){
   if(opts.delta&&live()&&deltaOk&&key===syncKey&&syncedTo&&Date.now()-lastFull<FULL_EVERY&&await loadDelta()){
     const data=[...rows.values()].sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at)).slice(0,5000);
     if(range.mode==='now')saveOffline(data);
-    return useReports(data);
+    setOffline(0);return useReports(data);
   }
   const COLS='id,lake_id,user_id,inches,snow_inches,ice,note,observed_at,lon,lat,photo_path,display_name,flag,confirms,disputes,hidden_at';
-  const ask=cols=>{let q=supabase.from('readings_history').select(cols).gte('observed_at',new Date(range.from).toISOString());
+  // With no signal at all, go straight to the saved reports instead of waiting for the request to give up.
+  const ask=cols=>{if(!navigator.onLine)return {data:null,error:{message:'offline'}};let q=supabase.from('readings_history').select(cols).gte('observed_at',new Date(range.from).toISOString());
     // "Current" and "Last 7 days" run up to the present, so a report saved after the page loaded still shows.
     if(!live())q=q.lte('observed_at',new Date(range.to).toISOString());
     return q.order('observed_at',{ascending:false}).range(0,4999);};
@@ -177,13 +206,13 @@ async function loadReports(opts={}){
   // Until they're applied, load without them and hide the video box so posting still works.
   if(error&&error.code==='42703')({data,error}=await ask(COLS+',edited_at'));
   if(error&&error.code==='42703')({data,error}=await ask(COLS));
-  $('#videoRow').hidden=!videoCol;
+  syncVideo();
   if(error){console.warn('readings',error);
     // No signal on the ice: show the last current reports this phone saw, if any.
     const saved=range.mode==='now'?offlineReports():null;
-    if(saved){if(!offlineToast)toast(`No connection. Showing reports saved ${new Date(saved.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}.`,5000);offlineToast=true;data=saved.data;}
-    else{toast('Could not load reports. Showing the map without them.');reports=[];return;}}
-  else{offlineToast=false;if(range.mode==='now')saveOffline(data);
+    if(saved){data=saved.data;setOffline(saved.at);}
+    else{setOffline('none');reports=[];return;}}
+  else{setOffline(0);if(range.mode==='now')saveOffline(data);
     rows=new Map(data.map(r=>[r.id,r]));lastFull=Date.now();syncKey=key;
     syncedTo=data.reduce((m,r)=>r.updated_at?Math.max(m,Date.parse(r.updated_at)):m,0);}
   useReports(data);
@@ -255,7 +284,7 @@ function spotOf(r){
   const n=1+near.filter(o=>Math.abs(o.ageH-r.ageH)<=72&&Math.abs(o.inches-r.inches)<=AGREE(r.inches)).length;
   const over=near.filter(o=>o.ageH<r.ageH&&o.inches>=r.inches+AGREE(r.inches)).length,need=Math.min(3,n);
   const a=Math.exp(-r.ageH/(n>=3?72:24))*(over>=need?0.12:1-0.6*over/need);
-  return {r,n,a};
+  return {r,n,a,clear:over>=need};
 }
 stats();
 const reported=()=>[...lakes.values()].filter(l=>l.avg!=null);
@@ -265,27 +294,33 @@ function inRing(x,y,ring){let c=false;for(let i=0,j=ring.length-1;i<ring.length;
 function inLake(l,x,y){if(!l.geom)return false;const b=l.bbox;if(x<b[0]||x>b[2]||y<b[1]||y>b[3])return false;
   for(const poly of l.geom){if(inRing(x,y,poly[0])&&!poly.slice(1).some(h=>inRing(x,y,h)))return true;}return false;}
 const fc=f=>({type:'FeatureCollection',features:f});
-const dotFC=()=>fc(reported().filter(l=>l.center).map(l=>({type:'Feature',properties:{avg:l.avg},geometry:{type:'Point',coordinates:l.center}})));
+const dotFC=()=>fc(reported().filter(l=>l.center).map(l=>({type:'Feature',properties:{avg:varies(l)?l.min:l.avg},geometry:{type:'Point',coordinates:l.center}})));
 
 /* ---------- map ---------- */
 const wide=()=>innerWidth>760;
+// Keeps a lake clear of the panel on the left and the map buttons on the right.
+const sides=()=>wide()?{left:Math.round($('#panel').getBoundingClientRect().right)+30,right:innerWidth-Math.round($('#zoom').getBoundingClientRect().left)+24}:{left:20,right:innerWidth-Math.round($('#zoom').getBoundingClientRect().left)+14};
 const MN=[[-97.3,43.45],[-89.45,49.4]];
 /* Without WebGL (switched off, blocked by the browser, or a very old phone) the map can't start.
    Say so plainly instead of leaving the loading bar up forever. errors.js still logs it. */
 function noMap(){const b=$('#loading .bar');if(b)b.hidden=true;$('#loading b').textContent='This browser can’t show the map';
   $('#ltxt').textContent='IceBuddy needs WebGL, which is turned off or blocked here. Try updating your browser, turning on hardware acceleration in its settings, or opening IceBuddy in Chrome or Safari.';}
+section($('#legendBtn'),$('#legend'),'legend',!matchMedia('(max-width:760px),(max-height:520px)').matches);   // first, so the map fits below the key as it will stand
 const map=(()=>{try{return new maplibregl.Map({container:'map',attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
-  bounds:MN,fitBoundsOptions:{padding:{top:wide()?60:120,bottom:wide()?60:innerHeight*0.53,left:wide()?380:20,right:wide()?260:20}},
-  maxBounds:[[-104,41],[-83,52]],minZoom:4.5,maxZoom:15.5,
+  bounds:innerHeight<=700&&!wide()?[[-97.3,45.1],[-89.45,49.4]]:MN,fitBoundsOptions:{padding:{top:wide()?60:innerHeight<=700?40:Math.max(64,$('#legend').getBoundingClientRect().bottom+14),bottom:wide()?60:innerHeight*(innerHeight<=640?0.63:0.53),left:wide()?(innerWidth<=1000?366:420):20,right:wide()?(innerHeight<=520?170:innerWidth<=1000?64:260):20}},
+  maxBounds:[[-140,5],[-45,68]],minZoom:4,maxZoom:15.5,
   style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':css('--land')}}]}});}
   catch(e){noMap();throw e;}})();
 map.touchZoomRotate.disableRotation();
 map.keyboard.disableRotation();
 /* 2D/3D: tilt only from the button, so a two-finger swipe can't tip the map by accident. */
 const TILT=55;
-function setTilt(on){map.easeTo({pitch:on?TILT:0,duration:600});const b=$('#dimBtn');
+function setTilt(on){
+  // Tip around the middle of the map you can see, not the part under the bottom sheet, so the view doesn't slide away.
+  const H=map.getContainer().clientHeight,y=wide()?H/2:(H-($('#panel').offsetHeight||0)+(document.body.classList.contains('editing')?$('#ed').offsetHeight:0))/2;
+  map.easeTo({pitch:on?TILT:0,center:map.unproject([map.getContainer().clientWidth/2,y]),offset:[0,y-H/2],duration:600});const b=$('#dimBtn');
   b.classList.toggle('on',on);b.setAttribute('aria-label',on?'Show the map flat (2D)':'Show the map in 3D');
-  b.title=on?'2D view':'3D view';b.querySelector('.dim').textContent=on?'2D':'3D';}
+  b.title=on?'2D view':'3D view';b.querySelector('.zl').textContent=on?'2D':'3D';}
 $('#dimBtn').addEventListener('click',()=>setTilt(map.getPitch()<1));
 const HAS=['!=',['feature-state','avg'],null];
 const iceExpr=input=>['interpolate',['linear'],input,...STOPS.flatMap(([v,n])=>[v,css(n)])];
@@ -294,13 +329,16 @@ const iceExpr=input=>['interpolate',['linear'],input,...STOPS.flatMap(([v,n])=>[
 const ZMIN={4:2000,5:800,6:300,7:100,8:40,9:10};
 let satellite=false;
 function fillOpacity(){
-  const has=z=>z<=7.2?0.92:z>=8.4?0.3:0.92+(0.3-0.92)*(z-7.2)/1.2;
+  const has=(z,top=0.92,low=0.3)=>z<=7.2?top:z>=8.4?low:top+(low-top)*(z-7.2)/1.2;
+  // A few reports say little about a very big lake, so its fill is paler.
+  const hasBy=z=>['case',['>=',['get','acres'],50000],has(z,0.5,0.16),has(z)];
   const stops=[5,5.6,6,6.6,7,7.2,7.6,8,8.4,8.6,9,9.6,10];
   const out=['interpolate',['linear'],['zoom']];
   for(const z of stops){const fresh=Number.isInteger(z)&&ZMIN[z-1]?['<',['get','acres'],ZMIN[z-1]]:false;
-    out.push(z,['case',HAS,satellite?Math.max(has(z)*0.85,0.5):has(z),fresh,0,satellite?0.18:1]);}
+    out.push(z,['case',['==',['feature-state','mixed'],true],satellite?0.18:1,HAS,satellite?['case',['>=',['get','acres'],50000],0.32,Math.max(has(z)*0.85,0.5)]:hasBy(z),fresh,0,satellite?0.18:1]);}
   return out;}
-const fillColor=()=>['case',HAS,iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
+// A lake whose reports disagree gets no single color: one average would hide the thin spot. Its dots still show.
+const fillColor=()=>['case',['all',HAS,['!=',['feature-state','mixed'],true]],iceExpr(['coalesce',['feature-state','avg'],0]),css('--water')];
 
 map.on('load',()=>{
   // Free public-domain aerial imagery from the USGS National Map (no key, not the newest photos).
@@ -326,18 +364,68 @@ map.on('load',()=>{
   map.addLayer({id:'me-acc',type:'fill',source:'me',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':'#3b82f6','fill-opacity':0.12}});
   map.addLayer({id:'me',type:'circle',source:'me',filter:['==',['geometry-type'],'Point'],paint:{'circle-color':'#3b82f6','circle-radius':6,'circle-stroke-width':2.5,'circle-stroke-color':'#fff'}});
   markup.init(map,supabase,()=>user,{ownerActions:editor.ownerActions,checkActions:editor.checkActions,onChange:editor.markupChanged,flag:id=>openFlag('markup',id),onPopClose:()=>unfoldAfterPin()});
-  editor.init(map,supabase,{needUser,toast,sendPrivate,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
+  editor.init(map,supabase,{needUser,toast,sendPrivate,signedIn:()=>!!user,resortRequest:resort.open,setSatellite,getSatellite:()=>satellite,collapse,unfold:unfoldAfterTool,lakeInfo:(id,p)=>id?lakeInfo(id,p):null,
     highlight:id=>map.setFilter('sel',['==',['get','id'],id||'']),select:id=>selectLake(id,false),
-    onOpen:()=>tips.show('markup'),onClose:()=>tips.left('markup')});
+    onOpen:()=>{navButtons();tips.show('markup');},onClose:()=>{navButtons();tips.left('markup');}});
   setSatellite(store.get('sat')==='on',false);
   depth.init(map,{base:BASE,before:'sel',toast,getSatellite:()=>satellite,onCharted:()=>{if(selected)renderList();}});
   syncStates();resize();draw();
+  watchLakeTiles();
   $('#loading').hidden=true;
   mapReady();
 });
+/* Lake outlines that fail to load stay blank until the page reloads. In the Android app the farthest zoom
+   has shown no lakes while closer zooms did, and nothing said why. Send any lake or depth tile failure to the
+   error log with the tile and zoom, retry the lakes once, and log once if the map is zoomed out, finished
+   drawing, and still has no lake outlines at all. */
+let lakeRetried=false,emptyLogged=false,lakeTileErrors=0;
+function watchLakeTiles(){
+  if(native.isNative)lakeMapCheck();
+  map.on('error',e=>{
+    if(e.sourceId!=='lakes'&&e.sourceId!=='depth')return;
+    if(e.sourceId==='lakes')lakeTileErrors++;
+    const c=e.tile?.tileID?.canonical;
+    // Wrapped so the error log's filter for ordinary network blips doesn't drop it.
+    logError(new Error(`Map tile failed (${e.error?.message||e.error||'no message'})`),`tile ${e.sourceId} ${c?c.z+'/'+c.x+'/'+c.y:'?'} at zoom ${map.getZoom().toFixed(1)}${native.isNative?' '+native.platform:''}`);
+    if(e.sourceId==='lakes'&&!lakeRetried){lakeRetried=true;
+      setTimeout(()=>{try{map.getSource('lakes')?.setUrl(TILE_URL);}catch(err){logError(err,'lake tile retry');}},1500);}
+  });
+  map.on('idle',()=>{
+    if(emptyLogged||map.getZoom()>=7||!map.getSource('lakes'))return;
+    if(map.querySourceFeatures('lakes',{sourceLayer:'lakes'}).length)return;
+    emptyLogged=true;
+    logError(new Error('No lake outlines drawn when zoomed out'),`zoom ${map.getZoom().toFixed(1)}${native.isNative?' '+native.platform:''}`);
+  });
+}
+/* The phone app has shown no lakes zoomed out while the website does, and nothing reached the error log.
+   Once per app version, the app sends one short report of what the map has: how many lake shapes are loaded
+   and drawn, and whether the app's own file server returns the right bytes for a piece of the lake file.
+   Comparing those bytes with the real file tells us whether the lake file is read correctly on the phone. */
+async function rangeProbe(from){
+  try{const r=await fetch(new URL(BASE+'lakes.pmtiles',location.href).href,{headers:{Range:`bytes=${from}-${from+7}`},cache:'no-store'});
+    const b=new Uint8Array(await r.arrayBuffer());
+    return `${r.status} len ${b.length} cr ${r.headers.get('content-range')||'-'} ${[...b.slice(0,8)].map(x=>x.toString(16).padStart(2,'0')).join('')}`;}
+  catch(err){return 'fail '+(err?.message||err);}
+}
+function lakeMapCheck(){
+  const key='lakeCheck:'+__APP_BUILD__;
+  try{if(localStorage.getItem(key))return;}catch{return;}
+  let done=false;
+  const run=async()=>{
+    if(done||map.getZoom()>=7)return;done=true;
+    try{localStorage.setItem(key,'1');}catch{}
+    const src=map.querySourceFeatures('lakes',{sourceLayer:'lakes'}).length;
+    const drawn=map.queryRenderedFeatures({layers:['water']}).length;
+    const [a,b]=await Promise.all([rangeProbe(0),rangeProbe(1000000)]);
+    logError(new Error(`Lake map check: zoom ${map.getZoom().toFixed(1)}, loaded ${src}, drawn ${drawn}, tile errors ${lakeTileErrors}, source ready ${map.isSourceLoaded('lakes')}`),
+      `${native.platform} ${innerWidth}x${innerHeight}@${devicePixelRatio} | r0 ${a} | r1M ${b}`,true);
+  };
+  map.once('idle',()=>setTimeout(run,1500));
+  setTimeout(run,12000);
+}
 function setSatellite(on,save=true){
-  satellite=on;if(save)store.set('sat',on?'on':'off');
-  $('#satBtn').setAttribute('aria-pressed',String(on));$('#satBtn').setAttribute('aria-label',on?'Show plain map':'Show satellite imagery');
+  satellite=on;if(save)store.set('sat',on?'on':'off');navButtons();
+  $('#satBtn').setAttribute('aria-pressed',String(on));$('#satBtn').setAttribute('aria-label','Satellite imagery');
   if(!map.getLayer('sat'))return;
   for(const id of ['sat-base','sat'])map.setLayoutProperty(id,'visibility',on?'visible':'none');
   map.setPaintProperty('water','fill-opacity',fillOpacity());
@@ -346,7 +434,7 @@ function setSatellite(on,save=true){
 }
 function syncStates(){
   if(!map.getSource('lakes'))return;
-  for(const l of lakes.values())map.setFeatureState({source:'lakes',sourceLayer:'lakes',id:l.id},{avg:l.avg});
+  for(const l of lakes.values())map.setFeatureState({source:'lakes',sourceLayer:'lakes',id:l.id},{avg:l.avg,mixed:varies(l)});
   map.getSource('dots').setData(dotFC());
 }
 function restyle(){
@@ -388,6 +476,7 @@ function draw(){
   const visible=reported().filter(l=>l.geom&&!(l.bbox[2]<vb.getWest()||l.bbox[0]>vb.getEast()||l.bbox[3]<vb.getSouth()||l.bbox[1]>vb.getNorth()));
   if(ba>0.01){
     for(const l of visible){
+      if(varies(l)&&pa<=0.01)continue;
       // All four corners, so the box still covers the lake when the map is tilted in 3D.
       const cs=[[0,3],[2,3],[0,1],[2,1]].map(([i,j])=>map.project([l.bbox[i],l.bbox[j]])),xs=cs.map(p=>p.x),ys=cs.map(p=>p.y);
       const x0=Math.max(0,Math.floor(Math.min(...xs))),y0=Math.max(0,Math.floor(Math.min(...ys))),x1=Math.min(W,Math.ceil(Math.max(...xs))),y1=Math.min(H,Math.ceil(Math.max(...ys)));
@@ -399,18 +488,20 @@ function draw(){
         .filter(p=>p[0]>x0-3*R&&p[0]<x1+3*R&&p[1]>y0-3*R&&p[1]<y1+3*R);
       off.width=gw;off.height=gh;
       const img=octx.createImageData(gw,gh),d=img.data;
-      const inv=1/(R*R),W0=0.06,cut=9*R*R;
+      const inv=1/(R*R),W0=0.06,   // the far floor below stays pale: nobody measured there
+        cut=9*R*R,far=varies(l)?0:0.14;   // reports that disagree say nothing about the rest of the lake
       for(let j=0;j<gh;j++){const py=y0+(j+.5)*cell;
         for(let i=0;i<gw;i++){const px=x0+(i+.5)*cell;
           // Colour from newest-first weights; how solid it looks from how recent the reports are.
           let sw=0,s=0,sa=0;
           for(let k=0;k<pts.length;k++){const dx=pts[k][0]-px,dy=pts[k][1]-py,dd=dx*dx+dy*dy;if(dd>cut)continue;const g=Math.exp(-dd*inv),w=pts[k][3]*g;sw+=w;s+=w*pts[k][2];sa+=pts[k][4]*g;}
           const v=(s+W0*l.avg)/(sw+W0),c=iceRGB(v),o=(j*gw+i)*4;
-          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(0.62+0.38*Math.min(1,sa*1.4)));
+          d[o]=c[0];d[o+1]=c[1];d[o+2]=c[2];d[o+3]=Math.round(255*(far+(1-far)*Math.min(1,sa*1.4)));
         }}
       octx.putImageData(img,0,0);
       ctx.save();ctx.clip(lakePath(l),'evenodd');
-      ctx.globalAlpha=ba;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+      // Where reports disagree, the glow waits for the pins that explain it, so good ice never seems to surround a hazard.
+      ctx.globalAlpha=varies(l)?ba*pa:ba;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
       ctx.drawImage(off,0,0,gw,gh,x0,y0,gw*cell,gh*cell);
       ctx.restore();
     }
@@ -419,25 +510,34 @@ function draw(){
   if(ba>0.01)depth.drawOver(ctx,new Set(visible.map(l=>l.id)));
   drawSpots(z);
   if(pa>0.01){
-    const big=z>=12.2,r=big?11:7;
+    const big=z>=12.2,r=big?14:8;
     ctx.lineWidth=2;ctx.strokeStyle=css('--panel-solid');
-    ctx.font='600 10px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.font='700 12px Inter,system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
     const ids=new Set(visible.map(l=>l.id));
     // Oldest first, so the newest pins sit on top. Pins that newer reports have replaced shrink and fade.
-    for(let i=reports.length-1;i>=0;i--){const rp=reports[i];if(!ids.has(rp.lake)||!shown(rp))continue;
+    // Thin ice that nothing nearby has cleared goes last, at full size and strength with its number, so it is never the faintest pin.
+    const thin=new Set(spots.filter(sp=>!sp.clear).map(sp=>sp.r));
+    const order=[...reports].reverse().sort((a,b)=>thin.has(a)-thin.has(b));
+    for(const rp of order){if(!ids.has(rp.lake)||!shown(rp))continue;
       const s=map.project([rp.lon,rp.lat]);if(s.x<-20||s.y<-20||s.x>W+20||s.y>H+20)continue;
-      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden',f=fresh(rp),rr=r*(0.6+0.4*f);
-      ctx.globalAlpha=pa*(0.25+0.75*Math.min(f,0.3+0.7*recency(rp.ageH)))*(weak?0.7:1);
+      const t=trustOf(rp),weak=t==='flagged'||t==='disputed'||t==='hidden',f=fresh(rp),bold=thin.has(rp),rr=bold?Math.max(r,12):r*(0.6+0.4*f);
+      ctx.globalAlpha=bold?pa:pa*(0.25+0.75*Math.min(f,0.3+0.7*recency(rp.ageH)))*(weak?0.7:1);
       ctx.beginPath();ctx.arc(s.x,s.y,rr+1.5,0,Math.PI*2);ctx.fillStyle='rgba(10,20,28,.45)';ctx.fill();
       ctx.beginPath();ctx.arc(s.x,s.y,rr,0,Math.PI*2);ctx.fillStyle=iceCSS(rp.inches);ctx.fill();
       if(weak){ctx.save();ctx.setLineDash([3,2.5]);ctx.strokeStyle='#f5a524';ctx.stroke();ctx.restore();}else ctx.stroke();
-      if(big&&rr>=8){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
+      if((big||bold)&&rr>=10){ctx.fillStyle=rp.inches<9.5&&rp.inches>5.5?'#1a1a1a':'#fff';ctx.fillText(rp.inches%1?rp.inches.toFixed(1):rp.inches,s.x,s.y+.5);}
       pinsOnScreen.push([s.x,s.y,rp]);}
     ctx.globalAlpha=1;
   }
+  // Markup shows from zoom 10 in. Farther out, the picked lake still shows where its hazards are.
+  if(z<10&&selHaz.length&&selHaz[0].lake_id===selected)for(const m of selHaz){const s=map.project(markup.hazardSpot(m));drawHazard(s.x,s.y);}
   updateMode(z);
   if(popFor)placePop();
 }
+let selHaz=[];
+function drawHazard(x,y){y-=14;ctx.beginPath();ctx.moveTo(x,y-17);ctx.lineTo(x+10,y);ctx.lineTo(x-10,y);ctx.closePath();
+  ctx.lineJoin='round';ctx.lineWidth=2.5;ctx.strokeStyle='#fff';ctx.stroke();ctx.fillStyle='#dc2626';ctx.fill();
+  ctx.fillStyle='#fff';ctx.fillRect(x-1,y-11,2,5.5);ctx.fillRect(x-1,y-4,2,2);}
 map.on('render',draw);
 
 /* Thin spots: a solid dot about 25 yd across on the ground, never smaller than a few pixels, so thin ice
@@ -446,11 +546,13 @@ function drawSpots(z){
   if(!spots.length)return;
   ctx.lineWidth=1.5;
   for(const sp of spots){const r=sp.r,p=map.project([r.lon,r.lat]);if(p.x<-30||p.y<-30||p.x>W+30||p.y>H+30)continue;
-    const rad=Math.max(23/mpp(r.lat,z),z<8?4.5:6);
-    ctx.globalAlpha=sp.a;
+    // Until thicker reports nearby clear it, a thin spot is the boldest dot on the map, not the faintest.
+    const rad=Math.max(23/mpp(r.lat,z),sp.clear?(z<8?4.5:6):7);
+    if(!sp.clear)sp.a=Math.max(sp.a,0.9);
+    ctx.lineWidth=sp.clear?1.5:2;ctx.globalAlpha=sp.a;
     if(sp.n>=3){ctx.beginPath();ctx.arc(p.x,p.y,rad*1.9,0,Math.PI*2);ctx.fillStyle=iceCSS(r.inches);ctx.globalAlpha=sp.a*0.35;ctx.fill();ctx.globalAlpha=sp.a;}
     ctx.beginPath();ctx.arc(p.x,p.y,rad,0,Math.PI*2);ctx.fillStyle=iceCSS(r.inches);ctx.fill();
-    ctx.strokeStyle='rgba(255,255,255,.85)';ctx.stroke();}
+    ctx.strokeStyle='#fff';ctx.stroke();}
   ctx.globalAlpha=1;
 }
 function updateMode(z){
@@ -467,7 +569,7 @@ function updateMode(z){
 
 /* ---------- list and search ---------- */
 let selected=null,query='';
-const ago=h=>isHist()?new Date(refT()-h*3.6e6).toLocaleDateString(undefined,{month:'short',day:'numeric'}):h<1?'just now':h<24?Math.round(h)+' h ago':Math.round(h/24)+' d ago';
+const ago=h=>isHist()?new Date(refT()-h*3.6e6).toLocaleDateString(undefined,{month:'short',day:'numeric'}):h<1?'just now':h<24?Math.round(h)+' h ago':Math.floor(h/24)+' d ago';
 const fmt=v=>(Math.round(v*2)/2).toFixed(1).replace('.0','');
 const acresTxt=a=>a>=1000?(a/1000).toFixed(a>=10000?0:1)+'k acres':Math.round(a)+' acres';
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
@@ -477,33 +579,87 @@ function search(q){
     if(i<0&&!l.county.toLowerCase().startsWith(q))continue;out.push([i===0?0:i>0?1:2,-l.acres,l]);}
   out.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);return out.slice(0,40).map(x=>x[2]);
 }
+const count=n=>n+(n===1?' report':' reports');
+const varies=l=>l.avg!=null&&l.max-l.min>=8;
+const rangeIn=(a,b)=>fmt(a)===fmt(b)?fmt(a)+' in':`${fmt(a)}–${fmt(b)} in`;
+/* The newest reports on a lake, in its card. Each one opens its pin, so reports can be read without finding a small dot
+   on the map (and with a keyboard or a screen reader). */
+let allFor=null; // the lake whose reports are all listed, kept when the list redraws
+function recentList(l){
+  const rs=reports.filter(r=>r.lake===l.id&&trustOf(r)!=='hidden').sort((a,b)=>a.ageH-b.ageH);
+  const ul=el('ul','recent');ul.setAttribute('role','list');
+  const add=r=>{const li=el('li'),b=el('button');b.type='button';
+    const v=el('span','icev',fmt(r.inches)+' in');v.style.setProperty('--sw',iceCSS(r.inches));
+    b.append(v,el('span','by',r.by?'by '+r.by:''),el('span','when',ago(r.ageH)));
+    b.addEventListener('click',ev=>{ev.stopPropagation();goToReport(r);});li.append(b);ul.append(li);return b;};
+  const short=rs.length>5&&allFor!==l.id;
+  rs.slice(0,short?4:rs.length).forEach(add);
+  if(short){const li=el('li','allrep'),m=el('button',null,`Show all ${rs.length} reports`);m.type='button';
+    m.addEventListener('click',ev=>{ev.stopPropagation();allFor=l.id;li.remove();const first=rs.slice(4).map(add)[0];first.focus();});li.append(m);ul.append(li);}
+  return ul;
+}
+/* Fly to one report's pin and open it. */
+function goToReport(r){
+  const go=()=>{map.once('moveend',()=>{foldForPin();showPop(r);});
+    map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,offset:[wide()?(s=>(s.left-s.right)/2)(sides()):0,innerHeight*(wide()?0.62:innerHeight<720?0.64:0.67)-innerHeight/2]});};
+  map.isMoving()?map.once('moveend',go):go();
+}
+/* A hazard someone marked on this lake goes at the top of its card, so a good average never hides open water. */
+function hazardLine(l){
+  const b=el('button','hazline');b.type='button';b.hidden=true;
+  (async()=>{
+    if(!l.bbox)await loadGeom(l);
+    const hs=l.bbox?await markup.hazardsOn(l.id,l.bbox):[];if(!hs.length)return;
+    if(selected===l.id){selHaz=hs;draw();}
+    const names=[...new Set(hs.map(h=>h.name||'Hazard'))],m=hs[0];
+    b.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>';
+    b.append(el('span',null,(hs.length>1?hs.length+' hazards marked: ':'Hazard marked: ')+names.slice(0,2).join(', ')+(names.length>2?' and more':'')),el('small',null,markup.hazardAge(m)+' ›'));b.title='Show it on the map';
+    b.addEventListener('click',ev=>{ev.stopPropagation();foldForPin();markup.openHazard(m);});
+    b.hidden=false;
+  })().catch(()=>{});
+  return b;
+}
 function lakeRow(l,detail){
-  const li=el('li','row');li.setAttribute('role','option');li.tabIndex=0;li.dataset.id=l.id;
-  li.setAttribute('aria-selected',String(selected===l.id));
-  const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):iceCSS(l.avg);
+  const nil=offState==='none'?'reports not loaded':'no reports yet';
+  const on=selected===l.id,li=el('li','row'+(on?' on':''));li.dataset.id=l.id;
+  const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):varies(l)?`linear-gradient(${iceCSS(l.min)} 35%,${iceCSS(l.max)} 65%)`:iceCSS(l.avg);
   const avg=el('span','avg');
-  if(l.avg==null)avg.textContent='—';else{avg.textContent=fmt(l.avg);avg.append(el('small',null,'in'));}
-  const meta=el('span','meta',l.avg==null?[l.county,acresTxt(l.acres),'no reports yet'].filter(Boolean).join(' · ')
-    :`${fmt(l.min)}–${fmt(l.max)} in · ${l.n} reports · ${ago(l.newest)}`);
+  // When reports are far apart, one average would hide the thin ones, so the range takes its place.
+  const vary=varies(l);
+  if(l.avg!=null){avg.textContent=vary?rangeIn(l.min,l.max).slice(0,-3):fmt(l.avg);avg.append(el('small',null,vary||l.n===1?'in':'in avg'));}
+  // Each part stays whole, so a long line breaks between them and never inside "2 h ago".
+  const meta=el('span','meta');
+  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,!vary&&l.n>1&&rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
+    .forEach((t,i,a)=>meta.append(el('span','part',t+(i<a.length-1?' ·':'')),' '));
   const flags=el('span','flags');
-  if(l.avg!=null&&l.max-l.min>=8)flags.append(el('span','flag warn','Wide range'));
-  if(!isHist()&&l.avg!=null&&l.newest>96)flags.append(el('span','flag','Stale'));
-  li.append(sw,el('span','nm',label(l)),avg,meta,flags);
+  if(vary)flags.append(el('span','flag vary','Varies a lot'));
+  if(isStale(l)&&l.avg!=null)flags.append(el('span','flag','Old report'));
+  // The name is a real button, so the list works by keyboard and screen reader; tapping anywhere on the row works too.
+  const nm=el('button','nm',label(l));nm.type='button';if(on)nm.setAttribute('aria-current','true');
+  nm.setAttribute('aria-label',label(l)+(l.county?', '+l.county+' County':'')+(l.avg==null?', '+nil:`, ${vary?`reports vary a lot, ${fmt(l.min)} to ${fmt(l.max)} inches`:`about ${fmt(l.avg)} inches`}, ${count(l.n)}, newest ${ago(l.newest)}`));
+  avg.setAttribute('aria-hidden','true');
+  li.append(sw,nm,avg,meta,flags);
   if(detail){
     const d=el('div','detail');
     const acts=el('div','acts');
-    const rb=el('button','btn primary','Report ice here');rb.addEventListener('click',ev=>{ev.stopPropagation();openReport(l);});
-    const nb=el('button','btn','Notify me');nb.addEventListener('click',ev=>{ev.stopPropagation();openAlert(l);});
-    const fb=el('button','btn','Ice calc');fb.title='Estimate how fast the ice will grow';fb.addEventListener('click',ev=>{ev.stopPropagation();openForecast(l);});
-    const mb=el('button','btn mkbtn');mb.title='Draw ice roads, trails, ridges, hazards and labels';
-    mb.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Mark up lake';
-    mb.addEventListener('click',ev=>{ev.stopPropagation();editor.openForLake(l);});
-    const sb=el('button','btn','Share');sb.title='Send a link that opens this lake';sb.addEventListener('click',ev=>{ev.stopPropagation();shareLake(l);});
-    acts.append(rb,mb,nb,fb,sb);d.append(acts);
-    const st=(v,k)=>{const e=el('div','stat');e.append(el('b',null,v),el('span',null,k));return e;};
-    if(l.avg!=null){d.append(st(fmt(l.min)+' in','Thinnest'),st(fmt(l.max)+' in','Thickest'),st(l.n,'Reports'));
-      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. The average leans toward newer and confirmed reports. Zoom in to see each reading.`));}
-    else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.`));
+    const act=(name,icon,title,fn)=>{const b=el('button','tile');b.type='button';if(title)b.title=title;
+      b.innerHTML=`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>`;
+      b.append(el('span',null,name));b.addEventListener('click',ev=>{ev.stopPropagation();fn();});return b;};
+    const rb=el('button','btn primary big','Report ice here');rb.type='button';rb.addEventListener('click',ev=>{ev.stopPropagation();openReport(l);});
+    acts.append(rb,
+      act('Notify me','<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>','',()=>openAlert(l)),
+      act('Mark up','<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>','Draw ice roads, trails, ridges, hazards and labels',()=>editor.openForLake(l)),
+      act('Ice calc','<path d="M4 4v16h16"/><path d="m7 15 4-4 3 3 6-7"/>','Estimate how fast the ice will grow',()=>openForecast(l)),
+      act('Share','<path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>','Send a link that opens this lake',()=>shareLake(l)));
+    const st=(v,k,warn)=>{const e=el('div','stat'+(warn?' warn':''));e.append(el('b',null,v),el('span',null,k));return e;};
+    if(!isHist())d.append(hazardLine(l));
+    if(l.avg!=null&&l.n>1){const nw=reports.find(r=>r.lake===l.id&&trust(r)>0);
+      d.append(st(fmt(nw?nw.inches:l.avg)+' in','Newest, '+ago(nw?nw.ageH:l.newest)),st(fmt(l.min)+' in','Thinnest',l.max-l.min>=8),st(fmt(l.max)+' in','Thickest'));}
+    d.append(acts);
+    if(l.avg!=null){
+      d.append(el('h2',null,'Newest reports'),recentList(l));
+      d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres · DNR lake ${l.id.split(':')[1]}. ${varies(l)?`Average ${fmt(l.avg)} in, but reports vary too much to rely on it.`:'The average leans toward newer and confirmed reports.'}`));}
+    else d.append(el('p',null,`${l.county?l.county+' County · ':''}${Math.round(l.acres).toLocaleString()} acres. ${offState==='none'?'The ice reports for this lake didn’t load. That doesn’t mean there are none.':range.mode==='now'?'No one has reported ice here in the last 30 days. Be the first: tap “Report ice here”.':'No ice reports here in the dates you picked.'}`));
     const w=el('p','safewarn');w.append('No ice is guaranteed safe. Reports can be wrong or old. ');
     const a=el('a',null,'DNR ice safety');a.href='https://www.dnr.state.mn.us/safety/ice/index.html';a.target='_blank';a.rel='noopener';
     a.addEventListener('click',ev=>ev.stopPropagation());w.append(a);
@@ -516,11 +672,11 @@ function lakeRow(l,detail){
     li.append(d);
   }
   li.addEventListener('click',()=>selectLake(l.id,true));
-  li.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectLake(l.id,true);}});
   return li;
 }
 function renderList(){
   const ul=$('#list');ul.replaceChildren();
+  $('#panel').classList.toggle('searching',!!query);
   if(query){
     const hits=search(query);
     $('#count').textContent=hits.length?(hits.length>=40?'Top 40 matches':hits.length+(hits.length===1?' match':' matches')):'No matches';
@@ -528,41 +684,50 @@ function renderList(){
     for(const ix of hits)ul.append(lakeRow(lakes.get(ix.id)||ix,selected===ix.id));
     return;
   }
-  const sortBy=$('#sort').value,stale=l=>!isHist()&&l.newest>96;
-  const key={thick:l=>-l.avg,thin:l=>l.avg,recent:l=>l.newest,count:l=>-l.n}[sortBy];
+  const sortBy=$('#sort').value,stale=isStale;
+  const key={thick:l=>-(varies(l)?l.min:l.avg),thin:l=>varies(l)?l.min:l.avg,recent:l=>l.newest,count:l=>-l.n}[sortBy];
   const ls=reported().sort((a,b)=>{
     if(sortBy==='az')return label(a).localeCompare(label(b));
     if(sortBy!=='recent'&&stale(a)!==stale(b))return stale(a)?1:-1;
     return key(a)-key(b);});
   const sel=selected&&lakes.get(selected);
   if(sel&&sel.avg==null){ul.append(el('li','sec','Selected lake'),lakeRow(sel,true),el('li','sec','Lakes with reports'));}
-  $('#count').textContent=ls.length+(ls.length===1?' lake':' lakes')+(isHist()?' with reports in these dates':' with reports');
-  for(const l of ls)ul.append(lakeRow(l,selected===l.id));
+  $('#count').textContent=offState==='none'&&!ls.length?'Reports not loaded':ls.length+(ls.length===1?' lake':' lakes')+(isHist()?' with reports in these dates':' with reports');
+  let old=false;
+  for(const l of ls){if(!old&&sortBy!=='recent'&&sortBy!=='az'&&stale(l)){old=true;ul.append(el('li','sec','4 days old or older'));}
+    ul.append(lakeRow(l,selected===l.id));}
   // Nothing in these dates (a quiet day, or early in the season): say what to try instead of an empty list.
-  if(!ls.length)ul.append(el('li','empty',range.mode==='now'?'No ice reports in the last 30 days yet. Search for your lake, or tap Report ice to add the first one.'
-    :'No ice reports in these dates. Pick a wider range under Dates, or tap Report ice to add one.'));
+  if(!ls.length)ul.append(el('li','empty',offState==='none'?'Ice reports didn’t load, so this list is empty. That doesn’t mean there are none.':range.mode==='now'?'No ice reports in the last 30 days yet. Search for your lake, or tap Report ice to add the first one.'
+    :'No ice reports in these dates. Pick a wider range from the dates menu above, or tap Report ice to add one.'));
 }
+function focusRow(id){$('#list .row[data-id="'+CSS.escape(id)+'"] .nm')?.focus({preventScroll:true});}
 async function selectLake(id,fly,props){
   if(fcLakeRef&&fcLakeRef.id!==id)$('#fc').hidden=true;
   selected=id;const l=lakeInfo(id,props);
   editor.setLake(l);
   map.setFilter('sel',['==',['get','id'],id||'']);
   if(fly){query='';$('#q').value='';}
+  const fromList=$('#list').contains(document.activeElement)||document.activeElement===$('#q');
   renderList();
   // Picking a lake, from the list or the map, swaps the list for just that lake's card.
   setSheet('card',false);$('#list').scrollTop=0;
+  if(fromList)focusRow(id);   // the list was just redrawn: keep the keyboard where it was, on this lake
   if(!document.body.classList.contains('editing'))tips.show('lake');
   await loadGeom(l);
-  if(fly&&l.bbox){const below=wide()?70:Math.min(innerHeight*0.6,$('#panel').offsetHeight+20);
+  if(fly&&l.bbox){const below=wide()?70:Math.min(innerHeight*0.74,$('#panel').offsetHeight+14);
     map.fitBounds([[l.bbox[0],l.bbox[1]],[l.bbox[2],l.bbox[3]]],
-    {padding:{top:70,bottom:below,left:wide()?390:30,right:wide()?60:30},maxZoom:12,duration:1400,essential:true});}
+    {padding:{top:!wide()&&innerHeight<=700?44:70,bottom:below,...sides()},maxZoom:12,duration:1400});}
 }
 /* Tapping away from a lake (or All lakes) brings the list back, unless you folded the panel away yourself. */
 function clearSel(){tips.left('lake');selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();
   if(sheet!=='min'||pinMin)setSheet('open',false);}
-$('#backBtn').addEventListener('click',()=>{clearSel();setSheet('open',false);});
+$('#backBtn').addEventListener('click',()=>{const id=selected;clearSel();setSheet('open',false);id&&focusRow(id);if(!$('#list').contains(document.activeElement))$('#backBtn').blur();});
+/* Typing on a phone: the keyboard takes half the screen, so the panel grows and its buttons step aside for the matches.
+   Leaving the box waits a moment, so a tap on a match lands before the list moves. */
+let typ;$('#q').addEventListener('focus',()=>{clearTimeout(typ);if(!wide())$('#panel').classList.add('typing');});
+$('#q').addEventListener('blur',()=>{typ=setTimeout(()=>$('#panel').classList.remove('typing'),250);});
 let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim();renderList();},120);});
-$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const f=document.querySelector('.row');f&&selectLake(f.dataset.id,true);}});
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const f=document.querySelector('#list .row');f&&selectLake(f.dataset.id,true);}});
 $('#sort').addEventListener('change',renderList);
 
 /* The lake panel has three states:
@@ -570,9 +735,9 @@ $('#sort').addEventListener('change',renderList);
    min: only the top bar, so the whole map shows. The arrow minimizes, and brings back what was there before.
    On phones a map pin (or a markup item) folds the panel to min so its popup has the map; closing the
    popup brings the panel back. Open or minimized (by the arrow) is remembered per device. */
-let sheet='open',sheetBefore='open',pinMin=false;
+let sheet='open',sheetBefore='open',pinMin=false,toolMin=false;
 function setSheet(st,save=true){
-  pinMin=false;
+  pinMin=toolMin=false;
   if(st==='min'&&sheet!=='min')sheetBefore=sheet;
   sheet=st;const pn=$('#panel'),b=$('#sheetBtn'),down=st!=='open';
   pn.classList.toggle('collapsed',down);pn.classList.toggle('min',st==='min');
@@ -581,7 +746,10 @@ function setSheet(st,save=true){
   b.style.transform=st==='min'?'rotate(180deg)':'';
   syncGrab();
   if(save)store.set('list',st==='min'?'closed':'open');}
-const collapse=(c,save=true)=>setSheet(c?(sheet==='min'?'min':'card'):'open',save);
+// A sheet (report, calculator, markup) opened from the list has no lake card to show, so the list folds away
+// until the sheet closes. Without this the panel came back as an empty bar.
+const collapse=(c,save=true)=>{if(c&&sheet==='min')return;if(c&&!selected){setSheet('min',false);toolMin=true;}else setSheet(c?'card':'open',save);};
+function unfoldAfterTool(){if(toolMin&&sheet==='min')setSheet(selected?'card':'open',false);toolMin=false;if(!popFor)unfoldAfterPin();}
 const unfoldTo=()=>sheetBefore==='card'&&selected?'card':'open',unfold=()=>setSheet(unfoldTo());
 $('#sheetBtn').addEventListener('click',()=>sheet==='min'?unfold():setSheet('min'));
 function foldForPin(){if(wide()||sheet==='min')return;setSheet('min',false);pinMin=true;}
@@ -642,13 +810,19 @@ function section(btn,box,key,openByDefault=true){
   btn.addEventListener('click',()=>set(box.classList.contains('closed')));
   const saved=store.get(key);set(saved?saved==='open':openByDefault,false);
 }
-section($('#legendBtn'),$('#legend'),'legend',!matchMedia('(max-width:640px)').matches);
 if(store.get('list')==='closed')setSheet('min',false);
 
 /* light / dark map */
 const MOON='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z',SUN='M12 4V2M12 22v-2M4.9 4.9 3.5 3.5M20.5 20.5l-1.4-1.4M4 12H2M22 12h-2M4.9 19.1l-1.4 1.4M20.5 3.5l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z';
 const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;};
-function themeIcon(){const d=isDark();$('#themeIcon').setAttribute('d',d?SUN:MOON);$('#theme').setAttribute('aria-label',d?'Switch to light map':'Switch to dark map');}
+function themeIcon(){const d=isDark();$('#themeIcon').setAttribute('d',d?SUN:MOON);$('#theme').setAttribute('aria-label',d?'Switch to light map':'Switch to dark map');$('#theme .zl').textContent=d?'Light':'Dark';navButtons();}
+/* In the Android app, keep the phone's own buttons readable: on phones they sit on the panel, and on the map
+   when it is wide or while marking up. */
+/* Very large text: the words under the map buttons no longer fit, so the buttons go back to pictures with spoken names. */
+{const fit=el('span','zl','Satellite');fit.id='zlFit';fit.setAttribute('aria-hidden','true');$('#zoom').append(fit);
+  new ResizeObserver(()=>$('#zoom').classList.toggle('nowords',fit.offsetWidth>56)).observe(fit);}
+function navButtons(){const onMap=wide()||document.body.classList.contains('editing');native.navButtons(isDark()||(onMap&&satellite));}
+matchMedia('(max-width:760px)').addEventListener('change',navButtons);
 const savedTheme=store.get('theme');if(savedTheme==='light'||savedTheme==='dark')document.documentElement.dataset.theme=savedTheme;
 themeIcon();
 $('#theme').addEventListener('click',()=>{const next=isDark()?'light':'dark';document.documentElement.dataset.theme=next;store.set('theme',next);themeIcon();});
@@ -665,16 +839,19 @@ function buildDays(){const g=$('#fcDays');g.replaceChildren();dayNames().forEach
 function markPreset(p){document.querySelectorAll('#fcPreset button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===p)));}
 function step(h,T,a){if(isNaN(T))return h;if(T<32){const fdd=32-T;return Math.sqrt(h*h+a*a*fdd);}return Math.max(0,h-0.06*(T-32));}
 function series(h0,a){const out=[h0];let h=h0;for(const T of fcTemps){h=step(h,T,a);out.push(h);}return out;}
+const inch=v=>fmt(v)+(fmt(v)==='1'?' inch':' inches');
 function runForecast(){
-  const h0=Math.max(0,parseFloat($('#fcStart').value)||0),a=ALPHA[fcSnow];
+  const blank=!Number.isFinite(parseFloat($('#fcStart').value));$('#fcChart').toggleAttribute('hidden',blank);
+  if(blank){$('#fcEnd').textContent='—';$('#fcEnd').classList.remove('icev');$('#fcEndTxt').replaceChildren(el('span',null,'Enter today’s ice to see the estimate.'));return;}
+  const h0=Math.min(60,Math.max(0,parseFloat($('#fcStart').value)||0)),a=ALPHA[fcSnow];
   const mid=series(h0,a),lo=series(h0,Math.max(0.2,a-0.15)),hi=series(h0,a+0.15);
   const end=mid[7];$('#fcEnd').textContent=fmt(end)+' in';$('#fcEnd').classList.add('icev');$('#fcEnd').style.setProperty('--sw',iceCSS(end));
   const diff=end-h0;$('#fcEndTxt').replaceChildren();
-  $('#fcEndTxt').append(el('span',diff<-0.05?'melt':null,diff>=0.05?`about +${fmt(diff)} in in 7 days`:diff<=-0.05?`about ${fmt(diff)} in in 7 days: thawing`:'little change in 7 days'),
-    document.createTextNode(` · likely range ${fmt(lo[7])}–${fmt(hi[7])} in`));
+  $('#fcEndTxt').append(el('span',diff<-0.05?'melt':null,diff>=0.05?`About ${inch(diff)} thicker in 7 days`:diff<=-0.05?`About ${inch(-diff)} thinner in 7 days`:'Little change in 7 days'),
+    el('span',null,`Likely range ${fmt(lo[7])} to ${inch(hi[7])}`));
   // chart
-  const svg=$('#fcChart'),Wc=340,Hc=150,L=30,Rt=8,T=10,B=24;
-  const all=[...lo,...hi],ymax=Math.max(4,Math.ceil((Math.max(...all)+1)/2)*2),ymin=Math.max(0,Math.floor((Math.min(...all)-1)/2)*2);
+  const svg=$('#fcChart'),Wc=340,Hc=150,L=30,Rt=14,T=10,B=24;
+  const all=[...lo,...hi],ymin=Math.max(0,Math.floor((Math.min(...all)-1)/2)*2),ymax=ymin+Math.max(1,Math.ceil((Math.max(...all)+1-ymin)/4))*4;   // four even steps in whole inches
   const X=i=>L+i*(Wc-L-Rt)/7,Y=v=>T+(Hc-T-B)*(1-(v-ymin)/(ymax-ymin));
   const NS='http://www.w3.org/2000/svg',mk=(t,at)=>{const e=document.createElementNS(NS,t);for(const k in at)e.setAttribute(k,at[k]);return e;};
   svg.replaceChildren();
@@ -684,7 +861,6 @@ function runForecast(){
   const names=['Now',...dayNames()];names.forEach((n,i)=>{const t=mk('text',{x:X(i),y:Hc-6,'text-anchor':'middle'});t.textContent=n;svg.append(t);});
   const band='M'+hi.map((v,i)=>X(i)+','+Y(v)).join('L')+'L'+lo.map((v,i)=>X(7-i)+','+Y(lo[7-i])).join('L')+'Z';
   svg.append(mk('path',{d:band,fill:css('--accent'),'fill-opacity':0.14}));
-  for(const th of [4,8,12])if(th>ymin&&th<ymax){const y=Y(th);svg.append(mk('line',{x1:L,x2:Wc-Rt,y1:y,y2:y,stroke:iceCSS(th-0.01),'stroke-dasharray':'3 3','stroke-width':1}));}
   svg.append(mk('path',{d:'M'+mid.map((v,i)=>X(i)+','+Y(v)).join('L'),fill:'none',stroke:css('--accent'),'stroke-width':2.5,'stroke-linejoin':'round'}));
   mid.forEach((v,i)=>svg.append(mk('circle',{cx:X(i),cy:Y(v),r:i===7?4.5:2.5,fill:iceCSS(v),stroke:css('--panel-solid'),'stroke-width':1.5})));
 }
@@ -709,24 +885,61 @@ async function nwsTemps(lon,lat){
 }
 let nwsNow=null;
 async function loadNws(l){
-  const b=$('#fcPreset button[data-p="nws"]');b.disabled=true;b.textContent='Loading…';nwsNow=null;
+  const b=$('#fcPreset button[data-p="nws"]');b.hidden=false;b.disabled=true;b.textContent='Loading…';nwsNow=null;
   try{if(!l.center)await loadGeom(l);const [lon,lat]=l.center;const t=await nwsTemps(lon,lat);
     if(fcLakeRef!==l)return;
     if(t.every(v=>v==null))throw 0;
-    nwsNow=t.map((v,i)=>v??fcTemps[i]);b.disabled=false;b.textContent='Weather forecast';
+    nwsNow=t.map((v,i)=>v??fcTemps[i]);b.disabled=false;b.textContent='Forecast';
     fcTemps=nwsNow.slice();markPreset('nws');buildDays();runForecast();
     $('#fcSrc').textContent='Temperatures: National Weather Service forecast for this lake. Change any day to try your own.';
-  }catch(e){b.textContent='Forecast unavailable';$('#fcSrc').textContent='The weather forecast did not load, so these are typical early-winter temperatures.';}
+  }catch(e){b.hidden=true;$('#fcSrc').textContent='The weather forecast did not load, so these are typical early-winter temperatures.';}
 }
 function openForecast(l){
   fcLakeRef=l;$('#fcLake').textContent=label(l)+(l.county?' · '+l.county+' County':'');
-  $('#fcStart').value=l.avg!=null?fmt(l.avg):4;
-  fcTemps=PRESETS.normal.slice();markPreset('normal');buildDays();runForecast();$('#fc').hidden=false;$('#fcStart').focus();
-  loadNws(l);tips.show('calc');
+  // Only a recent report can stand in for today's ice. Otherwise the box waits for a measurement.
+  const age=l.avg==null?Infinity:trueAge(l),fresh30=age<=720;
+  $('#fcStart').value=fresh30?fmt(varies(l)?l.min:l.avg):'';$('#fcStart').placeholder='?';
+  $('#fcLake').textContent+=!fresh30?'. No recent report here, so enter the ice you measured.'
+    :(varies(l)?`. Reports here run from ${rangeIn(l.min,l.max)}, so this starts at the thinnest.`:'. This starts at the lake’s average.')
+      +(age>96?` The newest report is ${Math.floor(age/24)} days old, so check today’s ice.`:'');
+  fcTemps=PRESETS.normal.slice();markPreset('normal');buildDays();runForecast();$('#fc').hidden=false;focusTitle('#fcTitle');
+  loadNws(l);tips.show('calc',tipHost('calc'));
   if(!wide())collapse(true,false);
 }
-$('#fcClose').addEventListener('click',()=>{$('#fc').hidden=true;tips.left('calc');});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#fc').hidden){$('#fc').hidden=true;tips.left('calc');}});
+function closeForecast(){$('#fc').hidden=true;tips.left('calc');unfoldAfterTool();giveBack();}
+$('#fcClose').addEventListener('click',closeForecast);
+/* Side sheets and the pin popup: move the keyboard to their title when they open, and back to where it was when they
+   close. The number box isn't focused on its own, because that throws the phone's keyboard over half the sheet. */
+let cameFrom=null;
+function focusTitle(s){const a=document.activeElement;if(a&&a!==document.body)cameFrom={el:a,lake:a.closest?.('.row')?.dataset.id};
+  const t=$(s);t.tabIndex=-1;t.focus({preventScroll:true});}
+function giveBack(){const c=cameFrom;cameFrom=null;if(!c)return;if(c.el.isConnected&&c.el.offsetParent)c.el.focus({preventScroll:true});else if(c.lake)focusRow(c.lake);}
+/* The phone's Back button (and the browser's) closes what's open, one thing at a time, the way people expect:
+   a box, the markup tools, a sheet, a pin, then a lake's card. Returns false when only the map and list are left. */
+const topDialog=()=>{const ds=[...document.querySelectorAll('dialog[open]')];
+  return ds.find(d=>{const r=d.getBoundingClientRect();return d.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})||ds.pop();};
+const somethingOpen=()=>!!(document.querySelector('dialog[open]:not(#safetyDlg)')||editor.active()||adding||!$('#fc').hidden||!$('#rp').hidden||popFor||selected);
+function goBack(){
+  const d=topDialog();
+  if(d){if(d.id==='safetyDlg')return false;if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true;}
+  if(editor.active()){editor.tryClose();return true;}
+  if(adding){setAdding(false);return true;}
+  if(!$('#fc').hidden)closeForecast();else if(!$('#rp').hidden)closeReport();else if(popFor){hidePop();unfoldAfterPin();giveBack();}
+  else if(selected)$('#backBtn').click();
+  else return false;
+  return true;
+}
+if(!native.isNative){
+  // On the web, one extra history step stands in for "something is open", so Back closes it instead of leaving the site.
+  let held=false;
+  const hold=()=>{if(!held&&somethingOpen()){held=true;history.pushState({ib:'open'},'');}};
+  for(const t of ['click','keyup'])document.addEventListener(t,()=>setTimeout(hold,350));
+  window.addEventListener('popstate',()=>{if(!held)return;held=false;if(goBack())hold();else history.back();});
+}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||e.defaultPrevented||document.querySelector('dialog[open]')||document.body.classList.contains('editing'))return;
+  if(!$('#fc').hidden)closeForecast();else if(!$('#rp').hidden)closeReport();else if(popFor){hidePop();unfoldAfterPin();giveBack();}
+});
 $('#fcStart').addEventListener('input',runForecast);
 document.querySelectorAll('#fcSnow button').forEach(b=>b.addEventListener('click',()=>{fcSnow=+b.dataset.v;
   document.querySelectorAll('#fcSnow button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));runForecast();}));
@@ -734,14 +947,19 @@ document.querySelectorAll('#fcPreset button').forEach(b=>b.addEventListener('cli
 
 /* ---------- map interaction ---------- */
 const pop=$('#pop');let popFor=null;
-function placePop(){const s=map.project([popFor.lon,popFor.lat]);pop.style.left=s.x+'px';pop.style.top=s.y+'px';}
-function showPop(r){popFor=r;pop.replaceChildren();
-  const x=el('button','x','×');x.setAttribute('aria-label','Close');x.onclick=()=>{hidePop();unfoldAfterPin();};
+let popH=0,popTop=16;
+if(window.ResizeObserver)new ResizeObserver(()=>{popH=pop.offsetHeight;popTop=Math.max(8,$('#zoom').offsetTop,parseFloat(getComputedStyle(pop).scrollMarginTop)+6||0);if(popFor)placePop();}).observe(pop);
+// Over its pin, but never past the top of the screen: on a sideways phone it slides down over the pin instead.
+function placePop(){const s=map.project([popFor.lon,popFor.lat]);pop.style.left=s.x+'px';pop.style.top=(s.y>0&&s.y<H?Math.max(s.y,Math.min(popH+14+popTop,H+6)):s.y)+'px';}
+function showPop(r,focus=true){popFor=r;pop.replaceChildren();
+  pop.setAttribute('role','group');pop.setAttribute('aria-label',`Ice report: ${fmt(r.inches)} inches on ${label(lakeInfo(r.lake))}`);
+  const x=el('button','x','×');x.setAttribute('aria-label','Close');x.onclick=()=>{hidePop();unfoldAfterPin();giveBack();};
   const v=el('div','v icev',fmt(r.inches)+' in');v.style.setProperty('--sw',iceCSS(r.inches));
   const iceTxt={clear:'Clear ice',white:'White / snow ice',mixed:'Clear under white'}[r.ice]||'Ice type not given';
   const snowTxt=r.snow==null?'snow not given':r.snow?fmt(r.snow)+' in snow on top':'no snow';
-  const l=el('div','l',`${label(lakeInfo(r.lake))}\n${iceTxt} · ${snowTxt}\nReported ${ago(r.ageH)} by ${r.by||'an IceBuddy user'}`+(r.edited?' · edited':'')+(r.note?`\n“${r.note}”`:''));l.style.whiteSpace='pre-line';
-  pop.append(x,v,l);
+  const l=el('div','l',`${label(lakeInfo(r.lake))}\n${iceTxt} · ${snowTxt}`);l.style.whiteSpace='pre-line';
+  v.append(el('small',null,ago(r.ageH)));
+  pop.append(x,v,l,el('div','l',`By ${r.by||'an IceBuddy user'}`+(r.edited?' · edited':'')));if(r.note)pop.append(el('p','pnote',`“${r.note}”`));
   const t=trustOf(r),mine=user&&r.user===user.id;
   const badge={confirmed:`✓ Confirmed by ${r.c} ${r.c===1?'person':'people'}`,
     flagged:r.flag==='outlier'?'Unconfirmed: far from other recent reports here':'Unconfirmed: one of many reports posted quickly. If you know this is a real survey (a guide or resort, say), vouch for it.',
@@ -755,21 +973,33 @@ function showPop(r){popFor=r;pop.replaceChildren();
       b.onclick=()=>needUser('Sign in to confirm reports',()=>vote(r,kind,batch));row.append(b);}
     pop.append(row);}
   if(r.photo){const url=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;
-    const a=el('a','pphoto');a.href=url;a.target='_blank';a.rel='noopener';const im=new Image();im.src=url;im.alt='Photo of the ice with this report';im.loading='lazy';a.append(im);pop.append(a);}
+    const a=el('a','pphoto');a.href=url;a.target='_blank';a.rel='noopener';const im=new Image();im.src=url;im.alt='Photo of the ice with this report';im.onerror=()=>{a.replaceWith(el('p','nophoto','The photo didn’t load.'));};a.append(im);pop.append(a);}
   if(r.video){const ok=checkVideo(r.video);if(ok.url){const site=ok.site;
     const a=el('a','btn sm pvideo');a.href=ok.url;a.target='_blank';a.rel='noopener noreferrer nofollow ugc';
     a.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
     a.append(document.createTextNode('Watch video'));a.setAttribute('aria-label',`Watch the video with this report on ${site} (opens in a new tab)`);
     pop.append(a);}}
+  // Open water or thin ice someone marked close by matters as much as this one number.
+  const near=el('p','warn nearhaz');near.hidden=true;v.after(near);nearHazard(r,near);
   pop.append(el('p','warn','Posted by people, not checked by IceBuddy. Ice changes fast. Check it yourself.'));
   const pa=el('div','popacts');
-  const sh=el('button','link','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
+  const sh=el('button','btn','Share');sh.setAttribute('aria-label','Share this report');sh.type='button';sh.onclick=()=>shareReport(r);pa.append(sh);
   if(user&&r.user===user.id){const e=el('button','btn','Edit');e.type='button';e.setAttribute('aria-label','Edit my report');e.onclick=()=>openEdit(r);
-    const d=el('button','btn','Delete');d.type='button';d.setAttribute('aria-label','Delete my report');d.onclick=()=>deleteReading(r);pa.append(e,d);}
-  else{const f=el('button','link flaglink','Report this');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pa.append(f);}
+    const d=el('button','btn','Delete');d.type='button';d.setAttribute('aria-label','Delete my report');d.onclick=()=>{if(sure(d,'Tap again to delete'))deleteReading(r);};pa.append(e,d);}
+  else{const f=el('button','btn flaglink','Flag a problem');f.type='button';f.onclick=()=>openFlag('reading',r.id,r.by?r.user:null);pa.append(f);}
   pop.append(pa);
   if(isAdmin&&!(user&&r.user===user.id))adminRemoveReading(r);
-  pop.hidden=false;placePop();if(!mine)tips.show('pin');}
+  pop.hidden=false;placePop();if(focus)focusTitle('#pop');if(!mine)tips.show('pin');}
+async function nearHazard(r,p){
+  const l=lakeInfo(r.lake);if(!l.bbox)await loadGeom(l).catch(()=>{});if(!l.bbox)return;
+  const hs=(await markup.hazardsOn(l.id,l.bbox)).map(m=>{const [lon,lat]=markup.hazardSpot(m);return [distM(r,{lon,lat})/1609.34,m];}).sort((a,b)=>a[0]-b[0]);
+  if(!hs.length||hs[0][0]>3||popFor!==r)return;
+  const mi=hs[0][0];p.textContent=`${hs[0][1].name||'A hazard'} marked ${mi<0.15?'right by here':`about ${mi<0.95?mi.toFixed(1)+' mile':Math.round(mi)===1?'1 mile':Math.round(mi)+' miles'} away`}.`;p.hidden=false;
+}
+/* For anything that can't be undone: the first tap asks, the second does it. */
+function sure(b,ask){if(b.dataset.sure==='1')return true;const was=b.textContent,lab=b.getAttribute('aria-label');
+  b.dataset.sure='1';b.textContent=ask;b.removeAttribute('aria-label');say(ask);
+  setTimeout(()=>{if(b.isConnected&&!b.disabled){delete b.dataset.sure;b.textContent=was;if(lab)b.setAttribute('aria-label',lab);}},5000);return false;}
 /* Admins can remove anyone's report: a reason, then tap twice. The server keeps a copy and the reason. */
 function adminRemoveReading(r){
   const link=el('button','link mkadmin','Admin: remove this report…');link.type='button';
@@ -795,15 +1025,21 @@ function hidePop(){popFor=null;pop.hidden=true;tips.left('pin');}
 const APP_TEXT='Free ice-thickness reports for Minnesota lakes. See what people measured and add your own.';
 function shareApp(){openShare({url:shareLink(),title:'IceBuddy',text:APP_TEXT,heading:'Share IceBuddy',
   lead:'Send IceBuddy to a friend, post it to your fishing group, or let someone scan the code.'});}
-function shareLake(l){const name=label(l);
-  const text=l.avg!=null?`${name}: about ${fmt(l.avg)} in of ice from ${l.n} ${l.n===1?'report':'reports'} on IceBuddy. Ice is never guaranteed safe.`
+// What a friend must not miss when they only read the message: thin reports and hazards someone marked.
+async function cautions(l,range=true){
+  const hs=l.bbox?await Promise.race([markup.hazardsOn(l.id,l.bbox),new Promise(r=>setTimeout(r,1500,[]))]):[];
+  const names=[...new Set(hs.map(h=>(h.name||'a hazard').toLowerCase()))].slice(0,2);
+  return (range&&varies(l)?`Reports on the lake run from ${rangeIn(l.min,l.max)}. `:'')+(names.length?`Marked on the lake: ${names.join(' and ')}. `:'');
+}
+async function shareLake(l){const name=label(l),care=l.avg!=null?await cautions(l,false):'';
+  const text=l.avg!=null?`${name}: ${varies(l)?rangeIn(l.min,l.max):`about ${fmt(l.avg)} in`} of ice from ${l.n} ${l.n===1?'report':'reports'} on IceBuddy. ${care}Ice is never guaranteed safe.`
     :`Ice reports for ${name} on IceBuddy.`;
   openShare({url:shareLink(l.id),title:name+' ice on IceBuddy',text,heading:'Share '+name,signName:name,
     lead:'The link opens IceBuddy right on this lake, with the latest reports.'});}
-function shareReport(r){const name=label(lakeInfo(r.lake)),when=new Date(refT()-r.ageH*3.6e6);
+async function shareReport(r){const name=label(lakeInfo(r.lake)),care=await cautions(lakeInfo(r.lake)),when=new Date(refT()-r.ageH*3.6e6);
   const day=when.toLocaleDateString(undefined,{month:'short',day:'numeric'});
   openShare({url:shareLink(r.lake,r.id),title:name+' ice report on IceBuddy',
-    text:`${fmt(r.inches)} in of ice reported on ${name} (${day}) on IceBuddy. Ice is never guaranteed safe.`,
+    text:`${fmt(r.inches)} in of ice reported on ${name} (${day}) on IceBuddy. ${care}Ice is never guaranteed safe.`,
     heading:'Share this report',signName:name,lead:`The link opens ${name} on this ${fmt(r.inches)} in report.`});}
 /* Private markup to friends: one link per lake (see supabase/migrations/20261213_markup_friend_links.sql). */
 async function sendPrivate(lakeId){
@@ -818,7 +1054,13 @@ async function sendPrivate(lakeId){
 $('#shareApp').addEventListener('click',shareApp);
 initShare(toast);
 let adding=false;
-function toast(msg,ms=3200){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,ms);}
+/* Longer messages stay up longer. They're read out through #live, which is always on the page: a screen reader can miss
+   a message box that appears together with its text. */
+function toast(msg,ms=3200){const t=$('#toast');if(!msg){clearTimeout(toast.t);t.hidden=true;return;}t.textContent=msg;t.hidden=false;
+  // A popover sits on top of an open dialog too. Reopening it moves it above one that opened since.
+  if(t.showPopover)try{t.hidePopover();t.showPopover();}catch(e){}
+  clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,Math.max(ms,msg.length*60));say(msg);}
+function say(msg){const l=$('#live');l.textContent='';setTimeout(()=>{l.textContent=msg;},60);}
 
 /* Messages IceBuddy's database writes for people (hourly limits, the 3-day vote rule) read fine on their own,
    so show them without a "Could not save" lead-in. Anything else keeps the lead-in. */
@@ -839,7 +1081,7 @@ function renderAuth(){
 function openAuth(why){
   const d=$('#authDlg');
   $('#authOut').hidden=!!user;$('#authIn').hidden=!user;
-  $('#authTitle').textContent=why||'Sign in to IceBuddy';
+  $('#authTitle').textContent=why||'Sign in to IceBuddy';d.setAttribute('aria-labelledby',user?'acctTitle':'authTitle');
   if(user){$('#authWho').textContent=user.email;$('#acctName').value=profile?.display_name||'';renderAlertList();resort.renderStatus();renderRole();}
   if(!d.open){$('#authMsg').textContent='';if(!user&&!authEmailSent)authStep(false);}
   if(!d.open)d.showModal();
@@ -912,7 +1154,7 @@ $('#delBtn').addEventListener('click',async()=>{const b=$('#delBtn');b.disabled=
   try{await accountAction('delete');await supabase.auth.signOut().catch(()=>{});$('#authDlg').close();$('#delConfirm').value='';
     await refresh();toast('Your account and reports were deleted.',5000);}
   catch(e){$('#acctMsg').textContent=e.message;b.disabled=false;}finally{b.textContent='Delete my account';}});
-$('#acctNameSave').addEventListener('click',async()=>{if(await saveName($('#acctName').value,$('#authMsg')))toast('Name saved.');});
+$('#acctNameSave').addEventListener('click',async()=>{if(await saveName($('#acctName').value,$('#acctMsg')))toast('Name saved.');});
 $('#nameSave').addEventListener('click',async()=>{if(await saveName($('#nameInput').value,$('#nameMsg')))$('#nameDlg').close();});
 $('#nameSkip').addEventListener('click',async()=>{await saveName('',null);$('#nameDlg').close();});
 // After picking a name, whatever they were doing carries on.
@@ -921,10 +1163,11 @@ $('#nameDlg').addEventListener('close',()=>{const f=afterSignIn;afterSignIn=null
 /* ---------- quick tips: a few tips for each part of the app, the first time it opens (src/tips.js) ---------- */
 tips.init(()=>user?.id||null);
 // The part that's open now, newest first, for the Tips link.
+const tipHost=p=>p==='alerts'?$('#alertDlg'):wide()?null:p==='report'?$('#rp'):p==='calc'?$('#fc'):null;
 function tipPage(){if($('#alertDlg').open)return 'alerts';if(document.body.classList.contains('editing'))return 'markup';
   if(!$('#rp').hidden)return 'report';if(!$('#fc').hidden)return 'calc';if(!$('#pop').hidden)return 'pin';return selected?'lake':'map';}
-$('#acctTips').addEventListener('click',()=>{tips.reset();$('#authDlg').close();toast('Tips will show again as you open each part of IceBuddy.',4500);tips.show(tipPage());});
-$('#tipsLink').addEventListener('click',e=>{e.preventDefault();const p=tipPage();tips.replay(p,p==='alerts'?$('#alertDlg'):null);});
+$('#acctTips').addEventListener('click',()=>{tips.reset();$('#authDlg').close();toast('Tips will show again as you open each part of IceBuddy.',4500);{const p=tipPage();tips.show(p,tipHost(p));}});
+$('#tipsLink').addEventListener('click',e=>{e.preventDefault();const p=tipPage();tips.replay(p,tipHost(p));});
 $('#alertDlg').addEventListener('close',()=>tips.left('alerts'));
 async function loadProfile(){
   if(!user){profile=null;return;}
@@ -932,6 +1175,8 @@ async function loadProfile(){
   profile=data||{display_name:null,asked_name:false};
 }
 supabase.auth.onAuthStateChange((ev,session)=>{
+  // Without signal an expired sign-in can't refresh, but it isn't a sign-out: stay signed in so a report can still be written.
+  if(!session&&user&&!navigator.onLine&&ev!=='SIGNED_OUT')return;
   const was=user?.id;user=session?.user??null;
   setTimeout(async()=>{   // never await Supabase inside this callback
     if(user&&user.id!==was){await loadProfile();await loadVotes();await loadAdmin();renderAuth();
@@ -939,13 +1184,19 @@ supabase.auth.onAuthStateChange((ev,session)=>{
       if(!profile.asked_name){$('#nameMsg').textContent='';$('#nameDlg').showModal();return;}
       const f=afterSignIn;afterSignIn=null;f&&f();}
     if(!user){profile=null;myVotes=new Map();isAdmin=false;renderAuth();}
-    if(popFor)showPop(popFor);
+    if(popFor)showPop(popFor,false);
+    sendQueued();
   },0);
 });
 
 /* ---------- location (asks every time until it's allowed) ---------- */
 function locSteps(){
   const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua),android=/Android/.test(ua);
+  // In the phone apps there is no address bar, so point at the app's own switch.
+  if(native.isNative&&ios)return ['Open the <b>Settings</b> app and find <b>IceBuddy</b> in the app list.','Tap <b>Location</b> and choose <b>While Using the App</b>.',
+    'If Location isn’t listed, check <b>Privacy &amp; Security → Location Services</b> is on. Then come back and tap <b>Try again</b>.'];
+  if(native.isNative)return ['Open your phone’s <b>Settings</b>, then <b>Location</b>, and make sure it is on.',
+    'Under <b>Apps → IceBuddy → Permissions → Location</b>, choose <b>Allow only while using the app</b>.','Come back here and tap <b>Try again</b>.'];
   if(ios)return ['Open the <b>Settings</b> app, then <b>Privacy &amp; Security → Location Services</b>. Make sure it is on.',
     'Scroll to <b>Safari Websites</b> and choose <b>While Using the App</b>.',
     'Back in IceBuddy, tap <b>aA</b> in the address bar → <b>Website Settings → Location → Allow</b>, then <b>Try again</b>.'];
@@ -956,7 +1207,7 @@ function locSteps(){
 }
 let locWaiter=null;
 function showLocHelp(denied){
-  $('#locWhy').textContent=denied?'Location is blocked for IceBuddy. Phones don’t let a website open their settings for you, so here is where to turn it on:'
+  $('#locWhy').textContent=denied?(native.isNative?'Location is off for IceBuddy, or off on this phone. Here is where to turn it on:':'Location is blocked for IceBuddy. Phones don’t let a website open their settings for you, so here is where to turn it on:')
     :'IceBuddy needs your location to show where you are and drop a report where you’re standing. It’s only used when you tap a location button.';
   $('#locSteps').innerHTML=denied?locSteps().map(t=>`<li>${t}</li>`).join(''):'';
   if(!$('#locDlg').open)$('#locDlg').showModal();
@@ -994,15 +1245,15 @@ $('#locBtn').addEventListener('click',async()=>{
 let rpLake=null,photoBlob=null,editing=null,photoKept=false;
 function openReport(l){
   needUser('Sign in to report ice',()=>{
-    endEdit();
+    endEdit();setAdding(false);
     rpLake=l||(selected?lakes.get(selected):null)||null;
     $('#rpLake').textContent=rpLake?`On ${label(rpLake)}${rpLake.county?' · '+rpLake.county+' County':''}. Use your GPS spot or pick the spot on the map.`
       :'We’ll find the lake from your GPS spot or where you tap on the map.';
-    $('#fc').hidden=true;$('#rp').hidden=false;if(!wide())collapse(true,false);
-    tips.show('report');
+    $('#fc').hidden=true;$('#rp').hidden=false;focusTitle('#rpTitle');if(!wide())collapse(true,false);
+    tips.show('report',tipHost('report'));
   });
 }
-function closeReport(){tips.left('report');$('#rp').hidden=true;setAdding(false);endEdit();}
+function closeReport(){tips.left('report');$('#rp').hidden=true;setAdding(false);endEdit();thickMsg('');unfoldAfterTool();giveBack();}
 
 /* Editing your own report: the same sheet, filled in. The spot and time stay put (they're what others confirmed);
    to move a report, delete it and post it again. The database keeps the rules: only the poster can change it,
@@ -1014,11 +1265,11 @@ function openEdit(r){
   const l=lakeInfo(r.lake);
   $('#rpTitle').textContent='Edit your report';
   $('#rpLake').textContent=`On ${label(l)}, reported ${ago(r.ageH)}. The spot stays the same. To move it, delete it and report again.`;
-  $('#addVal').value=r.inches;$('#addSnow').value=r.snow==null?'':r.snow;$('#addIce').value=r.ice||'';$('#addNote').value=r.note||'';$('#addVideo').value=r.video||'';videoMsg('');
+  $('#addVal').value=r.inches;$('#addSnow').value=r.snow==null?'':r.snow;$('#addIce').value=r.ice||'';$('#addNote').value=r.note||'';$('#addVideo').value=r.video||'';videoMsg('');syncVideo(!!r.video);
   photoBlob=null;photoKept=!!r.photo;
   if(r.photo){$('#photoPrev').src=supabase.storage.from('photos').getPublicUrl(r.photo).data.publicUrl;$('#photoPrev').hidden=false;$('#photoDel').hidden=false;$('#photoLbl').textContent='Change photo';}
   else{$('#photoPrev').hidden=true;$('#photoDel').hidden=true;$('#photoLbl').textContent='Add a photo';}
-  $('#gpsBtn').parentElement.hidden=true;$('#editBtns').hidden=false;
+  $('#postBtns').hidden=true;$('#editBtns').hidden=false;
   hidePop();$('#fc').hidden=true;$('#rp').hidden=false;if(!wide())collapse(true,false);
   $('#addVal').focus();
 }
@@ -1026,8 +1277,8 @@ function endEdit(){
   if(!editing)return;
   editing=null;photoKept=false;
   $('#rpTitle').textContent='Report ice';
-  $('#addNote').value='';$('#addSnow').value='';$('#addIce').value='';$('#addVideo').value='';videoMsg('');$('#photoDel').click();
-  $('#gpsBtn').parentElement.hidden=false;$('#editBtns').hidden=true;
+  clearForm();
+  $('#postBtns').hidden=false;$('#editBtns').hidden=true;
 }
 async function saveEdit(){
   const r=editing;if(!r)return;
@@ -1077,37 +1328,103 @@ $('#addPhoto').addEventListener('change',async e=>{
   e.target.value='';
 });
 $('#photoDel').addEventListener('click',()=>{photoBlob=null;photoKept=false;$('#photoPrev').hidden=true;$('#photoDel').hidden=true;$('#photoLbl').textContent='Add a photo';});
+function clearForm(){for(const s of ['#addVal','#addSnow','#addIce','#addNote','#addVideo'])$(s).value='';videoMsg('');thickMsg('');$('#photoDel').click();syncVideo(false);}
+/* The video box stays folded behind its button until someone wants it: most reports have none. */
+function syncVideo(open){const row=$('#videoRow');if(open!==undefined)row.hidden=!open;if(!videoCol)row.hidden=true;$('#videoBtn').hidden=!videoCol||!row.hidden;}
+$('#videoBtn').addEventListener('click',()=>{syncVideo(true);$('#addVideo').focus();});
+/* The thickness starts blank on purpose: with a number already filled in, a quick tap posted ice nobody measured. */
+function thickMsg(t){const e=$('#addErr');e.textContent=t;e.hidden=!t;$('#addVal').setAttribute('aria-invalid',String(!!t));}
+$('#addVal').addEventListener('input',()=>{if(!$('#addErr').hidden)thickMsg('');});
 function readForm(){
   const inches=parseFloat($('#addVal').value);
-  if(!(inches>=0&&inches<=60)){toast('Enter the ice thickness in inches, 0 to 60.');return null;}
+  if(!(inches>=0&&inches<=60)){if(adding)setAdding(false);thickMsg('Enter the ice you measured, from 0 to 60 inches.');$('#addVal').focus();return null;}
   const snow=parseFloat($('#addSnow').value),note=$('#addNote').value.trim().slice(0,140);
   const f={inches:Math.round(inches*2)/2,snow_inches:isNaN(snow)?null:Math.max(0,Math.min(48,snow)),ice:$('#addIce').value||null,note:note||null};
   if(videoCol){const v=checkVideo($('#addVideo').value);
-    if(v.error){videoMsg(v.error);$('#addVideo').focus();return null;}
+    if(v.error){syncVideo(true);videoMsg(v.error);$('#addVideo').focus();return null;}
     f.video_url=v.url||null;}
   return f;
 }
 function videoMsg(t){const e=$('#videoErr');e.textContent=t;e.hidden=!t;$('#addVideo').setAttribute('aria-invalid',String(!!t));}
 $('#addVideo').addEventListener('input',()=>{if(!$('#videoErr').hidden)videoMsg('');});
 $('#addVideo').addEventListener('change',()=>{const v=checkVideo($('#addVideo').value);videoMsg(v.error||'');if(v.url)$('#addVideo').value=v.url;});
-async function submitReading(l,lon,lat){
-  const f=readForm();if(!f)return false;
-  toast('Saving…',20000);
+/* Post one report: its photo first, then the report. Returns {ok}, {offline} when there's no usable signal, or {msg}. */
+const noSignal=e=>!navigator.onLine||e?.name==='TypeError'||/failed to fetch|load failed|networkerror|fetch failed|timed out|network request failed/i.test(e?.message||'');
+async function postReading(it){
+  if(!navigator.onLine)return {offline:true};
+  const limit=p=>withTimeout(Promise.resolve(p),25000,'timed out');
   let photo_path=null;
-  if(photoBlob){
-    photo_path=`${user.id}/${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}.jpg`;
-    const {error}=await supabase.storage.from('photos').upload(photo_path,photoBlob,{contentType:'image/jpeg',cacheControl:'31536000'});
-    if(error){toast('The photo did not upload: '+error.message,4500);return false;}
-  }
-  const {error}=await supabase.from('readings').insert({lake_id:l.id,...f,photo_path,location:`SRID=4326;POINT(${lon} ${lat})`});
-  if(error){
+  try{
+    if(it.photo){
+      photo_path=`${it.user}/${it.id}.jpg`;
+      const {error}=await limit(supabase.storage.from('photos').upload(photo_path,it.photo,{contentType:'image/jpeg',cacheControl:'31536000'}));
+      // "Already exists" means an earlier try got the photo through before the signal dropped.
+      if(error&&!/exists/i.test(error.message))return noSignal(error)?{offline:true}:{msg:'The photo did not upload: '+error.message};
+    }
+    const {error}=await limit(supabase.from('readings').insert({id:it.id,lake_id:it.lake,...it.f,photo_path,...(Date.now()-it.at>120e3?{observed_at:new Date(it.at).toISOString()}:{}),   // just written: the server's clock is the one to trust
+      location:`SRID=4326;POINT(${it.lon} ${it.lat})`}));
+    if(!error||error.code==='23505')return {ok:true};   // 23505: this same report already posted on an earlier try
+    if(noSignal(error))return {offline:true};
     if(photo_path)supabase.storage.from('photos').remove([photo_path]);
-    toast(error.code==='23514'&&/on the lake/i.test(error.message)?`That spot is not on ${label(l)}. Reports can only go on the lake.`:errText(error,'Could not save the report: '),5000);return false;}
-  $('#addNote').value='';$('#addVideo').value='';videoMsg('');$('#photoDel').click();
+    return {msg:error.code==='23514'&&/on the lake/i.test(error.message)?`That spot is not on ${it.name}. Reports can only go on the lake.`:errText(error,'Could not save the report: ')};
+  }catch(e){return noSignal(e)?{offline:true}:{msg:'Could not save the report: '+e.message};}
+}
+/* Reports written without signal wait on this phone and post by themselves once it's back, with the time they were
+   measured. After a day they stop posting on their own, because old ice would go out as news: tap Post now or Discard. */
+const QUEUE_FRESH=24*3600e3;let sending=false;
+async function showQueued(){
+  const mine=user?(await queue.all()).filter(i=>i.user===user.id):[],p=$('#queued');
+  p.hidden=!mine.length;p.replaceChildren();if(!mine.length)return;
+  const one=mine.length===1,old=mine.some(i=>Date.now()-(i.made||i.at)>QUEUE_FRESH),bad=mine.find(i=>i.msg);
+  p.append(el('span',null,bad?`Your ${fmt(bad.f.inches)} in report on ${bad.name} didn’t post. ${bad.msg}`
+    :old?`${one?'A report':mine.length+' reports'} on this phone never got signal and ${one?'is':'some are'} more than a day old.`
+    :`${one?`Your ${fmt(mine[0].f.inches)} in report on ${mine[0].name} is`:mine.length+' reports are'} saved on this phone and will post when you have signal.`));
+  const go=el('button','link','Post now');go.type='button';go.onclick=()=>sendQueued(true);
+  const no=el('button','link','Discard');no.type='button';no.onclick=async()=>{if(!sure(no,'Tap again to discard'))return;for(const i of bad?[bad]:mine)await queue.drop(i.id);showQueued();};
+  p.append(' ',go,' ',no);
+}
+async function sendQueued(asked=false){
+  if(sending||!user)return;sending=true;let posted=0,last=null;
+  try{
+    for(const it of await queue.all()){
+      if(it.user!==user.id||(!asked&&(it.msg||Date.now()-(it.made||it.at)>QUEUE_FRESH)))continue;
+      const r=await postReading(it);
+      if(r.ok){await queue.drop(it.id);posted++;last=it;}
+      else if(r.offline){if(asked)toast('Still no signal. The report stays saved on this phone.');break;}
+      else await queue.add({...it,msg:r.msg}).catch(()=>{});
+    }
+  }finally{sending=false;}
+  await showQueued();
+  if(posted){await refresh();toast(posted===1?`You’re back online. Your ${fmt(last.f.inches)} in report on ${last.name} is posted.`:`You’re back online. ${posted} saved reports are posted.`,5000);}
+}
+window.addEventListener('online',()=>{sendQueued();refresh();});
+window.addEventListener('offline',()=>refresh());
+/* One look before it goes public: a glove can turn 6 into 60 or land on the wrong lake. */
+function checkPost(l,f,where){
+  const d=$('#postDlg'),ice={clear:'clear ice',white:'white / snow ice',mixed:'clear under white'}[f.ice];
+  $('#postTitle').textContent=`Post ${fmt(f.inches)} in on ${label(l)}?`;
+  $('#postWhat').textContent=[`At ${where||'your spot'}`,l.county&&l.county+' County',ice||'ice type not given',f.snow_inches==null?'snow not given':f.snow_inches?fmt(f.snow_inches)+' in snow on top':'no snow',f.note&&`“${f.note}”`,photoBlob&&'with your photo'].filter(Boolean).join(' · ');
+  $('#postWhen').value='0';$('#toast').hidden=true;
+  return new Promise(res=>{let ok=null;$('#postGo').onclick=()=>{ok=+$('#postWhen').value;d.close();};
+    d.addEventListener('close',()=>res(ok),{once:true});d.showModal();});
+}
+async function submitReading(l,lon,lat,where){
+  const f=readForm();if(!f)return false;
+  const hrs=await checkPost(l,f,where);
+  if(hrs==null){setAdding(false);return false;}
+  toast('Saving…',30000);
+  const it={id:newId(),user:user.id,lake:l.id,name:label(l),f,lon,lat,at:Date.now()-hrs*3600e3,made:Date.now(),photo:photoBlob};
+  const res=await postReading(it);
+  if(res.msg){toast(res.msg,5000);return false;}
+  if(res.offline){
+    try{await queue.add(it);}catch(e){toast('There’s no signal and this browser won’t let IceBuddy save the report. Keep this page open and try again when you have signal.',7000);return false;}
+    clearForm();closeReport();await showQueued();
+    toast(`No signal, so your ${fmt(f.inches)} in report on ${label(l)} is saved on this phone. It posts by itself when you’re back online.`,7000);return true;}
+  clearForm();
   if(isHist())setRange('now');
   await refresh();selected=l.id;map.setFilter('sel',['==',['get','id'],l.id]);renderList();
   closeReport();
-  const mineNew=reports.find(r=>r.user===user.id&&r.lake===l.id);
+  const mineNew=reports.find(r=>r.id===it.id);
   const why=mineNew?.flag==='outlier'?' It’s quite different from other recent reports here, so it shows as unconfirmed and counts for less until someone else confirms it.'
     :mineNew?.flag==='burst'?' You’ve added a lot of reports quickly, so this batch shows as unconfirmed until someone else confirms one of them.':'';
   toast(`Saved ${fmt(f.inches)} in on ${label(l)}. It now averages ${fmt(lakeInfo(l.id).avg)} in. Thanks!`+why,why?8000:4500);
@@ -1116,19 +1433,32 @@ async function submitReading(l,lon,lat){
 function setAdding(on){adding=on;$('#addBtn').setAttribute('aria-pressed',String(on));document.body.classList.toggle('adding',on);
   if(on){$('#rp').classList.add('peek');toast(map.getZoom()<11?'Zoom in on the spot you measured, then tap the lake.':'Tap the spot on the lake where you measured.',6000);}
   else $('#rp').classList.remove('peek');}
-$('#addBtn').addEventListener('click',()=>setAdding(!adding));
+$('#addBtn').addEventListener('click',()=>{if(adding||readForm())setAdding(!adding);});
+/* Which lake a GPS spot is on. Without signal, check the outlines on this phone, then the map tiles, then the lake that was picked. */
+async function lakeHere(lon,lat){
+  if(navigator.onLine){
+    try{const {data,error}=await withTimeout(Promise.resolve(supabase.rpc('lake_at',{lon,lat})),12000,'timed out');
+      if(!error){if(!data?.length)return null;const l=lakeInfo(data[0].id,{name:data[0].name});if(!l.county)l.county=data[0].county||'';return l;}
+      if(!noSignal(error))throw new Error('Could not check which lake you are on.');
+    }catch(e){if(!noSignal(e))throw e;}
+  }
+  for(const l of lakes.values())if(inLake(l,lon,lat))return l;
+  const f=map.getLayer('water')&&map.queryRenderedFeatures(map.project([lon,lat]),{layers:['water']})[0];
+  if(f)return lakeInfo(f.properties.id,f.properties);
+  const b=rpLake?.bbox;if(b&&lon>=b[0]&&lon<=b[2]&&lat>=b[1]&&lat<=b[3])return rpLake;
+  throw new Error('There’s no signal to check which lake you’re on. Find your lake in the list, tap Report ice here, then try again.');
+}
 $('#gpsBtn').addEventListener('click',async()=>{
+  if(!readForm())return;
   const b=$('#gpsBtn');b.disabled=true;
   try{
     toast('Getting your GPS position…',20000);
     const c=await locate();showMe(c);
     map.easeTo({center:[c.longitude,c.latitude],zoom:Math.max(map.getZoom(),14),duration:900});
     if(c.accuracy>75){toast(`GPS is only good to about ${Math.round(c.accuracy)} m right now. Wait a moment and try again, or pick the spot on the map.`,6000);return;}
-    const {data,error}=await supabase.rpc('lake_at',{lon:c.longitude,lat:c.latitude});
-    if(error)throw new Error('Could not check which lake you are on.');
-    if(!data?.length){toast(`You don't seem to be on a lake (GPS ±${Math.round(c.accuracy)} m). Reports can only go on the ice.`,5000);return;}
-    const l=lakeInfo(data[0].id,{name:data[0].name});if(!l.county)l.county=data[0].county||'';
-    await submitReading(l,c.longitude,c.latitude);
+    const l=await lakeHere(c.longitude,c.latitude);
+    if(!l){toast(`You don't seem to be on a lake (GPS ±${Math.round(c.accuracy)} m). Reports can only go on the ice.`,5000);return;}
+    await submitReading(l,c.longitude,c.latitude,'your GPS spot');
   }catch(e){e.message?toast(e.message,4500):$('#toast').hidden=true;}
   finally{b.disabled=false;}
 });
@@ -1143,28 +1473,23 @@ map.on('click',async e=>{
     const l=lakeInfo(f.properties.id,f.properties);
     await loadGeom(l);
     if(l.geom&&!inLake(l,ll.lng,ll.lat)){toast(`That spot is right on the ${label(l)} shoreline. Tap a little farther out.`);return;}
-    await submitReading(l,ll.lng,ll.lat);
+    await submitReading(l,ll.lng,ll.lat,'the spot you tapped');
     return;
   }
-  if(pinAlpha(map.getZoom())>0.3){let best=null,bd=18*18;
+  if(pinAlpha(map.getZoom())>0.3){let best=null,bd=e.originalEvent?.pointerType==='mouse'||matchMedia('(pointer:fine)').matches?18*18:26*26;
     for(const [px,py,r] of pinsOnScreen){const d=(px-x)**2+(py-y)**2;if(d<=bd){bd=d;best=r;}}
     // A pin shows only its own report. On phones the bottom panel folds away so the pin and its popup
     // have the map; closing the popup brings the panel back as it was.
     if(best){markup.closePop();foldForPin();showPop(best);return;}}
   hidePop();
   if(markup.click(e)){foldForPin();return;}
-  if(f)selectLake(f.properties.id,false,f.properties);else clearSel();
+  // Zoomed out, a finger on a report dot can land beside the lake it stands for. Take the closest dot and fly to its lake.
+  const zoomedOut=map.getZoom()<8.5;let dot=null;
+  if(zoomedOut){let bd=26*26;for(const l of reported()){if(!l.center)continue;const p=map.project(l.center),d=(p.x-x)**2+(p.y-y)**2;if(d<bd&&(!f||d<14*14)){bd=d;dot=l;}}}
+  if(dot)selectLake(dot.id,true);else if(f)selectLake(f.properties.id,zoomedOut,f.properties);else clearSel();
 });
 
-/* ---------- safety notice, Report this, admin review ---------- */
-const SAFETY_KEY='ib-safety-v1';
-function safetyCheck(){
-  let ok=false;try{ok=localStorage.getItem(SAFETY_KEY)==='yes';}catch(e){}
-  if(!ok)$('#safetyDlg').showModal();
-}
-$('#safetyOk').addEventListener('click',()=>{try{localStorage.setItem(SAFETY_KEY,'yes');}catch(e){}$('#safetyDlg').close();});
-$('#safetyDlg').addEventListener('cancel',e=>e.preventDefault());
-
+/* ---------- Report this, admin review (the safety notice is in safety.js) ---------- */
 const REASONS={
   reading:[['wrong','Wrong or made up'],['dangerous','Could put someone in danger'],['photo','Bad photo or video'],['offensive','Offensive note'],['spam','Spam or an ad'],['copyright','Someone else’s photo, video or content'],['other','Something else']],
   markup:[['wrong','Wrong or out of date'],['dangerous','Could put someone in danger'],['offensive','Offensive'],['spam','Spam or an ad'],['private','Private property or personal info'],['copyright','Someone else’s photo, video or content'],['other','Something else']],
@@ -1174,7 +1499,7 @@ function openFlag(kind,target,nameOf){
   needUser('Sign in to report a post',()=>{
     flagFor={kind,target,nameOf};
     const box=$('#flagReasons');box.replaceChildren();
-    const opts=[...REASONS[kind]];if(nameOf)opts.push(['name','The person’s name is offensive']);
+    const opts=[...REASONS[kind]];if(nameOf)opts.splice(-1,0,['name','The person’s name is offensive']);   // before "Something else"
     opts.forEach(([v,t],i)=>{const lab=el('label','reason');const inp=document.createElement('input');inp.type='radio';inp.name='flagReason';inp.value=v;if(!i)inp.checked=true;lab.append(inp,' '+t);box.append(lab);});
     $('#flagNote').value='';$('#flagMsg').textContent='';$('#flagSend').disabled=false;
     $('#flagDlg').showModal();
@@ -1218,7 +1543,8 @@ async function openMod(){
       li.remove();if(!list.children.length)msg.textContent='Nothing is flagged right now.';
       toast({hide:'Hidden.',restore:'Restored.',delete:'Deleted.'}[a]);refresh();markup.reload();};return b;};
     if(f.lon!=null){const g=el('button','btn sm','Show on map');g.type='button';g.onclick=()=>{$('#modDlg').close();$('#authDlg').open&&$('#authDlg').close();map.flyTo({center:[f.lon,f.lat],zoom:15});};row.append(g);}
-    row.append(act('Hide','hide'),act('Restore','restore'));
+    if(!f.hidden)row.append(act('Hide','hide'));
+    row.append(act('Restore','restore'));
     if(f.kind!=='name')row.append(act('Delete','delete','dangerbtn'));
     if(f.kind!=='name')row.append(copyrightBtn(f,li,list,msg));
     li.append(row);list.append(li);
@@ -1270,7 +1596,7 @@ $('#acctMod').addEventListener('click',openMod);
 /* ---------- admin vs standard users ---------- */
 async function renderRole(){
   await loadAdmin();
-  $('#acctRole').textContent=isAdmin?'Account type: Admin':'Account type: Standard user';
+  $('#acctRole').textContent=isAdmin?' (admin)':'';
   if(isAdmin)renderAdmins();
 }
 async function renderAdmins(){
@@ -1316,7 +1642,7 @@ async function vote(r,kind,batch=false){
   if(error){toast(errText(error,'Could not save that: '),5000);return;}
   if(had===kind)myVotes.delete(id);else myVotes.set(id,kind);
   await refresh();
-  const nr=reports.find(x=>x.id===id);if(nr&&popFor)showPop(nr);
+  const nr=reports.find(x=>x.id===id);if(nr&&popFor)showPop(nr,false);if(nr&&popFor)pop.focus({preventScroll:true});
   toast(had===kind?'Removed your vote.':kind==='confirm'?(batch?'Thanks for vouching. That batch now counts normally.':'Thanks for confirming.'):'Thanks. If others agree, it will count less or be hidden.');
 }
 
@@ -1324,7 +1650,7 @@ async function deleteReading(r){
   const {error}=await supabase.from('readings').delete().eq('id',r.id);
   if(error){toast('Could not delete it: '+error.message);return;}
   if(r.photo)supabase.storage.from('photos').remove([r.photo]);
-  hidePop();await refresh();toast('Your report was deleted.');
+  hidePop();unfoldAfterPin();await refresh();giveBack();toast('Your report was deleted.');
 }
 
 /* ---------- "Notify me" alerts (phone notifications through Web Push) ---------- */
@@ -1351,29 +1677,39 @@ async function ensurePush(){
   const reg=await withTimeout(navigator.serviceWorker.ready,8000,slow);
   let sub;
   try{sub=await reg.pushManager.getSubscription()||await withTimeout(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)}),15000,slow);}
-  catch(e){throw new Error(e.message===slow?slow:'Could not turn on notifications on this device ('+(e.message||e.name)+').');}
+  catch(e){throw new Error(e.message===slow?slow:'Notifications couldn’t be turned on for this device, so the alert wasn’t saved. Check that your browser and phone allow them for IceBuddy, then try again.');}
   const j=sub.toJSON();
   const {error}=await supabase.from('push_subscriptions').upsert({endpoint:j.endpoint,user_id:user.id,p256dh:j.keys.p256dh,auth:j.keys.auth});
   if(error)throw new Error('Could not register this phone for notifications: '+error.message);
 }
-function setAlertLake(l){alertLake=l;$('#alertLakeQ').value=l?label(l)+(l.county?' · '+l.county:''):'';$('#alertLakeHits').hidden=true;}
+function setAlertLake(l){alertLake=l;$('#alertLakeQ').value=l?label(l)+(l.county?' · '+l.county:''):'';alertHits(false);}
+function alertHits(open){$('#alertLakeHits').hidden=!open;const q=$('#alertLakeQ');q.setAttribute('aria-expanded',String(open));if(!open)q.removeAttribute('aria-activedescendant');}
 function openAlert(l){
   needUser('Sign in to get ice alerts',()=>{
     setAlertLake(l||(selected?lakes.get(selected):null)||null);
     $('#alertMsg').textContent='';$('#alertNote').textContent=pushNote();
     if($('#authDlg').open)$('#authDlg').close();
     $('#alertDlg').showModal();if(!alertLake)setTimeout(()=>$('#alertLakeQ').focus(),50);
-    tips.show('alerts',$('#alertDlg'));
+    tips.show('alerts',tipHost('alerts'));
   });
 }
 $('#alertsBtn').addEventListener('click',()=>openAlert(null));
 $('#acctNewAlert').addEventListener('click',()=>openAlert(null));
 $('#alertLakeQ').addEventListener('input',e=>{
   const q=e.target.value.trim(),ul=$('#alertLakeHits');alertLake=null;
-  if(q.length<2){ul.hidden=true;return;}
-  ul.replaceChildren(...search(q).slice(0,8).map(ix=>{const li=el('li',null,label(ix)+(ix.county?' · '+ix.county:''));
-    li.tabIndex=0;li.onclick=()=>setAlertLake(lakeInfo(ix.id));li.onkeydown=ev=>{if(ev.key==='Enter')setAlertLake(lakeInfo(ix.id));};return li;}));
-  ul.hidden=!ul.children.length;
+  if(q.length<2){alertHits(false);return;}
+  ul.replaceChildren(...search(q).slice(0,8).map((ix,i)=>{const li=el('li',null,label(ix)+(ix.county?' · '+ix.county:''));
+    li.id='alertHit'+i;li.setAttribute('role','option');li.setAttribute('aria-selected','false');li.onclick=()=>setAlertLake(lakeInfo(ix.id));return li;}));
+  $('#alertLakeQ').removeAttribute('aria-activedescendant');alertHits(!!ul.children.length);
+});
+/* Arrow keys move through the matches, Enter picks one, Escape closes the list (not the dialog). */
+$('#alertLakeQ').addEventListener('keydown',e=>{
+  const ul=$('#alertLakeHits'),items=[...ul.children];if(ul.hidden||!items.length)return;
+  let i=items.findIndex(x=>x.getAttribute('aria-selected')==='true');
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();i=e.key==='ArrowDown'?(i+1)%items.length:(i<=0?items.length:i)-1;
+    items.forEach((x,k)=>x.setAttribute('aria-selected',String(k===i)));items[i].scrollIntoView({block:'nearest'});e.target.setAttribute('aria-activedescendant',items[i].id);}
+  else if(e.key==='Enter'){e.preventDefault();items[Math.max(0,i)].click();}
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();alertHits(false);}
 });
 $('#alertSave').addEventListener('click',async()=>{
   const msg=$('#alertMsg'),inches=parseFloat($('#alertIn').value);
@@ -1399,7 +1735,11 @@ function renderAlertList(){
   for(const a of myAlerts){
     const l=lakeInfo(a.lake_id,{name:INDEX.get(a.lake_id)?.name});
     const li=el('li',null,`${label(l)}: ${a.metric==='average'?'average':'any report'} ${a.op==='gte'?'>':'<'} ${fmt(+a.inches)} in`);
-    const x=el('button','link','Delete');x.onclick=async()=>{await supabase.from('alerts').delete().eq('id',a.id);await loadAlerts();};
+    const x=el('button','link','Delete');x.type='button';x.setAttribute('aria-label',`Delete the ${label(l)} alert`);
+    x.onclick=async()=>{if(!sure(x,'Tap again to delete'))return;x.disabled=true;
+      const {error}=await supabase.from('alerts').delete().eq('id',a.id);
+      if(error){$('#acctMsg').textContent='Could not delete that alert. Check your connection and try again.';x.disabled=false;return;}
+      $('#acctMsg').textContent='Alert deleted.';await loadAlerts();};
     li.append(x);ul.append(li);
   }
 }
@@ -1409,7 +1749,7 @@ map.on('mousemove',e=>{
   map.getCanvas().style.cursor=adding?'':f?'pointer':'';
   if(!f||matchMedia('(hover: none)').matches){tip.hidden=true;return;}
   const l=lakes.get(f.properties.id)||INDEX.get(f.properties.id)||{name:f.properties.name,acres:f.properties.acres};
-  tip.replaceChildren(el('b',null,label(l)),el('span',null,' · '+[l.county,acresTxt(l.acres)].filter(Boolean).join(' · ')+(l.avg!=null?` · ${fmt(l.avg)} in avg`:'')));
+  tip.replaceChildren(el('b',null,label(l)),el('span',null,' · '+[l.county,acresTxt(l.acres)].filter(Boolean).join(' · ')+(l.avg==null?'':varies(l)?` · ${rangeIn(l.min,l.max)}, varies a lot`:` · ${fmt(l.avg)} in avg`)));
   tip.style.left=e.point.x+'px';tip.style.top=e.point.y+'px';tip.hidden=false;
 });
 map.getCanvas().addEventListener('mouseleave',()=>tip.hidden=true);
@@ -1430,7 +1770,11 @@ async function refresh(opts){
   syncStates();renderList();draw();
 }
 let ready;const mapLoaded=new Promise(r=>ready=r);function mapReady(){ready();}
-const {data:{session}}=await supabase.auth.getSession();user=session?.user??null;
+/* Who's signed in. An expired sign-in needs the network to refresh, and the library keeps trying for about 30 seconds,
+   which left the app blank out on the ice. After 5 seconds (or at once with no signal) use the account saved on this phone. */
+function savedUser(){try{return JSON.parse(localStorage.getItem(supabase.auth.storageKey)||'null')?.user||null;}catch(e){return null;}}
+user=navigator.onLine?await Promise.race([supabase.auth.getSession().then(({data,error})=>data.session?.user??(error?savedUser():null)),
+  new Promise(r=>setTimeout(()=>r(savedUser()),5000))]):savedUser();
 const linkQ=new URLSearchParams(location.search+'&'+location.hash.slice(1));
 if(linkQ.has('code')||linkQ.has('error_description')){
   const {data:{session}}=await supabase.auth.getSession();
@@ -1438,11 +1782,14 @@ if(linkQ.has('code')||linkQ.has('error_description')){
   history.replaceState(null,'',location.pathname+(linkQ.get('lake')?'?lake='+encodeURIComponent(linkQ.get('lake')):''));
 }
 setRange('now');
-await Promise.all([loadReports(),loadProfile().then(loadAlerts),loadVotes(),loadAdmin()]);renderAuth();stats();
-safetyCheck();
+const account=()=>Promise.all([loadProfile().then(loadAlerts),loadVotes(),loadAdmin()]).then(renderAuth);
+renderAuth();
+// The list shows as soon as the reports are in, without waiting for the map or the account.
+if(navigator.onLine)account().catch(e=>console.warn('account',e));else window.addEventListener('online',()=>account().catch(()=>{}),{once:true});
+await loadReports();stats();renderList();showQueued();
 await mapLoaded;
 await loadGeoms(reported());
-syncStates();renderList();draw();
+syncStates();renderList();draw();sendQueued();
 // a notification or a shared link opens ?lake=<id>, a shared report adds &r=<report id>,
 // and a friend's private markup link adds &mk=<token>
 const deepQ=new URLSearchParams(location.search),deep=deepQ.get('lake'),deepR=deepQ.get('r'),deepMk=deepQ.get('mk');
@@ -1450,14 +1797,12 @@ if(deep&&/^[a-z]{2,8}:[A-Za-z0-9]+$/.test(deep)){history.replaceState(null,'',lo
   await selectLake(deep,true);
   if(deepR&&/^[A-Za-z0-9-]{1,64}$/.test(deepR)){
     const r=reports.find(x=>String(x.id)===deepR);
-    if(r){const go=()=>{map.easeTo({center:[r.lon,r.lat],zoom:Math.max(map.getZoom(),13),duration:900,
-        offset:[0,innerHeight*(wide()?0.62:0.45)-innerHeight/2]});map.once('moveend',()=>{foldForPin();showPop(r);});};
-      map.isMoving()?map.once('moveend',go):go();}
+    if(r)goToReport(r);
     else setTimeout(()=>toast('That report is older than 30 days or was removed, so it isn’t on the map now. Here are the latest reports for this lake.',6000),1600);}
   if(markup.validToken(deepMk)){
     const got=await markup.addShare(deepMk);
     if(!got)setTimeout(()=>toast('That private markup link was turned off, or there’s nothing on it yet.',6000),1600);
-    else{const go=()=>{map.fitBounds([[got.bbox[0],got.bbox[1]],[got.bbox[2],got.bbox[3]]],{padding:{top:80,bottom:wide()?80:innerHeight*0.3,left:wide()?390:40,right:wide()?80:40},maxZoom:14,duration:900});
+    else{const go=()=>{map.fitBounds([[got.bbox[0],got.bbox[1]],[got.bbox[2],got.bbox[3]]],{padding:{top:80,bottom:wide()?80:innerHeight*0.3,...sides()},maxZoom:14,duration:900});
         map.once('moveend',()=>{if(map.getZoom()<10.5)map.easeTo({zoom:10.5,duration:500});if(!wide())setSheet('min',false);});};
       map.isMoving()?map.once('moveend',go):go();
       toast(got.mine?'This is your own private markup link. Friends who open it see what you see here.'
@@ -1469,5 +1814,3 @@ setInterval(()=>{if(!document.hidden)refresh({delta:true});},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh({delta:true});});
 if('serviceWorker' in navigator&&import.meta.env.PROD&&!native.isNative)navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js').catch(()=>{});
 
-// On phones the panel is a bottom sheet: keep the map credits line just above it.
-{const pn=document.getElementById('panel');if(pn&&window.ResizeObserver)new ResizeObserver(()=>document.documentElement.style.setProperty('--sheet-h',pn.offsetHeight+'px')).observe(pn);}

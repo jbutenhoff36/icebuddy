@@ -5,29 +5,29 @@
 
 export const PAGES = {
   map: [
-    ['Find your lake', 'Search by name at the top, or tap a lake on the map. Each lake is colored by the ice people reported there.'],
-    ['Zoom in for details', 'Zoom in to see each report as a pin. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
+    ['Find your lake', 'Search by name, or tap a lake on the map. Lakes and dots are colored by the ice people reported. Where reports vary a lot, only the dots are colored.'],
+    ['Zoom in for details', 'Zoom in to see each report as a pin. Small, faded pins have newer reports close by. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
   ],
   lake: [
-    ['This lake’s card', 'It shows the average ice, the thinnest and thickest reports, and how many there are. The average leans toward newer and confirmed reports.'],
-    ['What you can do here', 'Report ice here, Mark up lake to draw roads and hazards, Notify me for alerts, Ice calc to estimate growth, and Share to send a link.'],
+    ['This lake’s card', 'Once people report here, it shows the average ice, or the range where reports vary a lot, plus the thinnest and thickest. The average leans toward newer and confirmed reports.'],
+    ['What you can do here', 'Report ice here, Mark up to draw roads and hazards, Notify me for alerts, Ice calc to estimate growth, and Share to send a link.'],
   ],
   pin: [
-    ['Help others trust reports', 'Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. Use Report this for anything fake, rude or unsafe.'],
+    ['Help others trust reports', 'Tap I saw this too when a report matches what you found, or Doesn’t match when it doesn’t. You can vote once your account is 3 days old. Use Flag a problem for anything fake, rude or unsafe.'],
   ],
   report: [
-    ['Report ice', 'Enter the ice in inches. Snow, ice type, a note, a photo or a video link are all optional.'],
-    ['Pick the spot', 'Tap Here, at my GPS spot when you’re on the ice, or Pick the spot on the map and tap where you measured.'],
+    ['Report ice', 'Enter the inches of ice you measured. Everything else is optional. No signal? The report saves on your phone and posts when you’re back online.'],
+    ['Pick the spot', 'Tap Use my GPS when you’re on the ice, or Pick on the map and tap where you measured.'],
   ],
   markup: [
-    ['Mark up the lake', 'Pick what to add: road, trail, ridge, hazard, area or label. Then tap points on the map and tap Next to name and save it.'],
-    ['Keep it current', 'Others can confirm what you drew or suggest a change. Anything not checked in 3 days is shown as old.'],
+    ['Mark up the lake', 'Pick what to add: road, trail, ridge, bridge, hazard, area or label. Then tap points on the map and tap Next to name and save it.'],
+    ['Keep it current', 'What you draw is private until you make it public, but hazards start public. Others can confirm public ones or suggest a change. Tap one to see when it was last checked. After 3 days it says it’s old.'],
   ],
   alerts: [
-    ['Get alerts', 'Pick a lake, then when to hear about it: when the lake average, or any new report, is above or below the inches you pick.'],
+    ['Get alerts', 'Pick a lake, then when to hear about it: when the lake average, or any new report, is greater or less than the inches you pick.'],
   ],
   calc: [
-    ['Ice calc', 'Enter today’s ice and snow, then pick a weather preset or type each day’s temperature. It estimates growth only, not strength.'],
+    ['Ice calc', 'Check today’s ice and snow, then use the forecast, pick a weather preset or type each day’s temperature. It estimates thickness only, not strength.'],
   ],
 };
 
@@ -52,7 +52,7 @@ export function init(getUserId) {
   who = getUserId;
   card = document.createElement('div');
   card.id = 'pageTip'; card.className = 'glass'; card.hidden = true;
-  card.setAttribute('role', 'dialog'); card.setAttribute('aria-labelledby', 'pageTipTitle');
+  card.setAttribute('role', 'region'); card.setAttribute('aria-labelledby', 'pageTipTitle');
   card.innerHTML = '<button class="x" type="button" aria-label="Close tips">×</button><p class="tipstep" id="pageTipStep"></p>'
     + '<h3 id="pageTipTitle"></h3><p id="pageTipBody"></p>'
     + '<div class="btns"><button class="btn sm primary" id="pageTipNext" type="button">Got it</button><button class="link" id="pageTipOff" type="button">Turn off tips</button></div>';
@@ -75,8 +75,13 @@ function open(p, where) {
   // Inside a dialog the card sits at its top, since the rest of the page can't be tapped while it's open.
   card.classList.toggle('inline', !!host);
   const parent = host || document.getElementById('app') || document.body;
-  if (host) parent.insertBefore(card, host.querySelector('h2') || parent.firstChild); else parent.append(card);
+  // On a phone's report form or calculator it goes under the heading, so it never covers a field.
+  const h = host && host.querySelector('h2');
+  if (h && h.parentNode !== host) h.parentNode.after(card); else if (host) parent.insertBefore(card, h || parent.firstChild); else parent.append(card);
   render(0); card.hidden = false;
+  // Read the tip out without taking the keyboard away from what the person was doing.
+  const live = document.getElementById('live');
+  if (live && !(host && host.matches('dialog'))) setTimeout(() => { if (page === p) live.textContent = 'Tip: ' + PAGES[p][0].join('. '); }, 400);
 }
 
 /* The first time a part of the app opens, show its tips. A newer part replaces a card that's still up;

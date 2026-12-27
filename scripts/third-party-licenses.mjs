@@ -33,6 +33,10 @@ for (const name of PKGS) {
 }
 parts.push('', '='.repeat(78), 'Noto Sans (map label glyphs, public/fonts/) (OFL-1.1)', 'https://github.com/notofonts/latin-greek-cyrillic',
   '='.repeat(78), '', readFileSync(join(root, 'scripts/licenses/noto-sans-OFL.txt'), 'utf8').trim(), '');
+for (const [name, home, file] of [['Inter', 'https://github.com/rsms/inter', 'inter-OFL.txt'],
+  ['Bricolage Grotesque', 'https://github.com/ateliertriay/bricolage', 'bricolage-grotesque-OFL.txt']])
+  parts.push('', '='.repeat(78), `${name} (app text, src/fonts/) (OFL-1.1)`, home, '='.repeat(78), '',
+    readFileSync(join(root, 'scripts/licenses', file), 'utf8').trim(), '');
 
 writeFileSync(join(root, 'public/licenses.txt'), parts.join('\n'));
 console.log('Wrote public/licenses.txt');

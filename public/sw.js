@@ -1,22 +1,34 @@
-// Offline shell: the app and the lake search index are cached so the map opens without signal.
+// Offline shell: the app's own files and the lake search index are saved so IceBuddy opens without signal.
 // Lake tiles are fetched with range requests and are left to the browser's HTTP cache.
-const CACHE = 'icebuddy-v2';
+const CACHE = 'icebuddy-v3';
+const FILES = /*FILES*/[];   // this build's scripts, styles and fonts, filled in by vite.config.js
+const here = p => new URL(p, self.registration.scope).href;
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'data/mn/lake_index.json', 'data/mn/borders.json'])));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'data/mn/lake_index.json', 'data/mn/borders.json', ...FILES])));
   self.skipWaiting();
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
-  self.clients.claim();
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    // Scripts and styles from earlier builds are never asked for again.
+    const c = await caches.open(CACHE), keep = new Set(FILES.map(here));
+    if (FILES.length) for (const r of await c.keys()) if (r.url.startsWith(here('assets/')) && !keep.has(r.url)) await c.delete(r);
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || e.request.headers.has('range') || u.pathname.endsWith('.pmtiles')) return;
-  // Network first, falling back to the cache when offline.
+  // A file in assets/ never changes under the same name, so a saved copy is always right.
+  if (e.request.url.startsWith(here('assets/'))) {
+    e.respondWith(caches.match(e.request).then(m => m || fetch(e.request)));
+    return;
+  }
+  // Everything else: network first, falling back to the saved copy when offline. Only a page falls back to the app itself.
   e.respondWith(fetch(e.request).then(r => {
-    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+    if (r.status === 200) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return r;
-  }).catch(() => caches.match(e.request).then(m => m || caches.match(new URL('./', self.registration.scope).href))));
+  }).catch(() => caches.match(e.request).then(m => m || (e.request.mode === 'navigate' ? caches.match(here('./')) : null) || Response.error())));
 });
 
 // "Notify me" alerts arrive as Web Push messages.
