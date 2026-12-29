@@ -11,6 +11,7 @@ import { openShare, initShare, shareLink } from './share.js';
 import * as native from './native.js';
 import * as tips from './tips.js';
 import { readWhole } from './tiles.js';
+import { isMain, allLakes, counties, searchLakes, letterOf, fillList } from './lakelist.js';
 import { savedOutlines, saveOutlines, queue, newId } from './device.js';
 
 const $=s=>document.querySelector(s);
@@ -75,10 +76,12 @@ const iceCSS=v=>`rgb(${iceRGB(v).join(',')})`;
 loadColors();
 
 /* ---------- lakes ---------- */
-const INDEX=new Map(IDX.lakes.map(r=>[r[0],{id:r[0],name:r[1],county:r[2],center:[r[3],r[4]],bbox:r[5],acres:r[6]}]));
+// Saganaga is half in Ontario, and the DNR files it under no county. Its Minnesota side is in Cook County.
+const INDEX=new Map(IDX.lakes.map(r=>[r[0],{id:r[0],name:r[1],county:r[2]==='NOT IN MN'?'Cook':r[2],center:[r[3],r[4]],bbox:r[5],acres:r[6]}]));
 // Counts come from the data so they stay right after each lake rebuild.
 $('#loading b').textContent=`Loading ${IDX.lakes.length.toLocaleString()} Minnesota lakes…`;
-$('#q').placeholder=`Search ${IDX.lakes.filter(r=>r[1]).length.toLocaleString()} Minnesota lakes`;
+const NAMED=IDX.lakes.filter(r=>r[1]).length;
+$('#q').placeholder=`Search ${NAMED.toLocaleString()} lakes`;
 const lakes=new Map();               // lakes we know about this session (reported or selected)
 function lakeInfo(id,props){
   if(lakes.has(id))return lakes.get(id);
@@ -91,6 +94,9 @@ const label=l=>l.name||'Unnamed lake';
 // unless this is the big one everyone means, at least 5 times the size of the next.
 const nameAcres=new Map();for(const l of INDEX.values())if(l.name)(nameAcres.get(l.name)||nameAcres.set(l.name,[]).get(l.name)).push(l.acres||0);
 const sharedName=l=>{const a=nameAcres.get(l.name);return a?.length>1&&a.some((x,i)=>x*5>(l.acres||0)&&i!==a.indexOf(l.acres||0));};
+// Some even share a county (13 Mud Lakes in Otter Tail County). Their size tells those apart.
+const twins=new Map();for(const l of INDEX.values())if(l.name)twins.set(l.name+'|'+l.county,(twins.get(l.name+'|'+l.county)||0)+1);
+const hasTwin=l=>twins.get(l.name+'|'+l.county)>1;
 const geomWait=new Map();
 function fillBox(l){
   if(!l.bbox){let b=[180,90,-180,-90];for(const p of l.geom)for(const [x,y] of p[0]){b=[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],x),Math.max(b[3],y)];}l.bbox=b;}
@@ -573,12 +579,7 @@ const ago=h=>isHist()?new Date(refT()-h*3.6e6).toLocaleDateString(undefined,{mon
 const fmt=v=>(Math.round(v*2)/2).toFixed(1).replace('.0','');
 const acresTxt=a=>a>=1000?(a/1000).toFixed(a>=10000?0:1)+'k acres':Math.round(a)+' acres';
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
-function search(q){
-  q=q.toLowerCase();const out=[];
-  for(const l of INDEX.values()){const n=l.name.toLowerCase();const i=n.indexOf(q);
-    if(i<0&&!l.county.toLowerCase().startsWith(q))continue;out.push([i===0?0:i>0?1:2,-l.acres,l]);}
-  out.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);return out.slice(0,40).map(x=>x[2]);
-}
+const search=q=>searchLakes(INDEX.values(),q);
 const count=n=>n+(n===1?' report':' reports');
 const varies=l=>l.avg!=null&&l.max-l.min>=8;
 const rangeIn=(a,b)=>fmt(a)===fmt(b)?fmt(a)+' in':`${fmt(a)}–${fmt(b)} in`;
@@ -619,7 +620,7 @@ function hazardLine(l){
   })().catch(()=>{});
   return b;
 }
-function lakeRow(l,detail){
+function lakeRow(l,detail,mark=true){
   const nil=offState==='none'?'reports not loaded':'no reports yet';
   const on=selected===l.id,li=el('li','row'+(on?' on':''));li.dataset.id=l.id;
   const sw=el('span','sw');sw.style.background=l.avg==null?css('--water'):varies(l)?`linear-gradient(${iceCSS(l.min)} 35%,${iceCSS(l.max)} 65%)`:iceCSS(l.avg);
@@ -629,14 +630,16 @@ function lakeRow(l,detail){
   if(l.avg!=null){avg.textContent=vary?rangeIn(l.min,l.max).slice(0,-3):fmt(l.avg);avg.append(el('small',null,vary||l.n===1?'in':'in avg'));}
   // Each part stays whole, so a long line breaks between them and never inside "2 h ago".
   const meta=el('span','meta');
-  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,!vary&&l.n>1&&rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
+  (l.avg==null?[l.county,acresTxt(l.acres),nil]:[!detail&&sharedName(l)&&l.county,!detail&&hasTwin(l)&&acresTxt(l.acres),!vary&&l.n>1&&rangeIn(l.min,l.max),count(l.n),ago(l.newest)]).filter(Boolean)
     .forEach((t,i,a)=>meta.append(el('span','part',t+(i<a.length-1?' ·':'')),' '));
   const flags=el('span','flags');
+  const main=!detail&&mark&&(browsing||query)&&isMain(l);
+  if(main)flags.append(el('span','flag main','Main lake'));
   if(vary)flags.append(el('span','flag vary','Varies a lot'));
   if(isStale(l)&&l.avg!=null)flags.append(el('span','flag','Old report'));
   // The name is a real button, so the list works by keyboard and screen reader; tapping anywhere on the row works too.
   const nm=el('button','nm',label(l));nm.type='button';if(on)nm.setAttribute('aria-current','true');
-  nm.setAttribute('aria-label',label(l)+(l.county?', '+l.county+' County':'')+(l.avg==null?', '+nil:`, ${vary?`reports vary a lot, ${fmt(l.min)} to ${fmt(l.max)} inches`:`about ${fmt(l.avg)} inches`}, ${count(l.n)}, newest ${ago(l.newest)}`));
+  nm.setAttribute('aria-label',label(l)+(l.county?', '+l.county+' County':'')+(hasTwin(l)?', '+acresTxt(l.acres):'')+(main?', main lake':'')+(l.avg==null?', '+nil:`, ${vary?`reports vary a lot, ${fmt(l.min)} to ${fmt(l.max)} inches`:`about ${fmt(l.avg)} inches`}, ${count(l.n)}, newest ${ago(l.newest)}`));
   avg.setAttribute('aria-hidden','true');
   li.append(sw,nm,avg,meta,flags);
   if(detail){
@@ -674,16 +677,47 @@ function lakeRow(l,detail){
   li.addEventListener('click',()=>selectLake(l.id,true));
   return li;
 }
+/* The panel lists lakes with reports, or every named lake (the All lakes button): the main ones first, then A to Z.
+   listed is how far down the full list has been opened, so a redraw or coming back from a lake keeps the place. */
+let browsing=false,listed=0,browseTop=0;
+const PAGE=60;
+const sec=t=>()=>el('li','sec',t);
+const moreRow=(add,left)=>{const li=el('li','more'),b=el('button','btn','Show more lakes');b.type='button';
+  b.addEventListener('click',()=>{let e=add();while(e&&!e.querySelector('.nm'))e=e.nextElementSibling;e?.querySelector('.nm').focus();});li.append(b);return li;};
+const rowOf=(ix,mark=true)=>()=>lakeRow(lakes.get(ix.id)||ix,selected===ix.id,mark);
+function setBrowse(on){
+  browsing=on;listed=0;query='';$('#q').value='';
+  const b=$('#allBtn');b.setAttribute('aria-pressed',String(on));$('#panel').classList.toggle('browsing',on);
+  if(on&&$('#county').options.length<2)for(const c of counties(INDEX.values()))$('#county').append(new Option(c+' County',c));
+  renderList();$('#list').scrollTop=0;
+}
+$('#allBtn').addEventListener('click',()=>setBrowse(!!query||!browsing));
+for(const id of ['#order','#county'])$(id).addEventListener('change',()=>{listed=0;renderList();$('#list').scrollTop=0;});
+function renderAll(ul){
+  const order=$('#order').value,county=$('#county').value,{main,rest}=allLakes(INDEX.values(),order,county),n=main.length+rest.length,rows=[];
+  const sel=selected&&lakeInfo(selected);
+  if(sel)rows.push(sec('Selected lake'),()=>lakeRow(sel,true));
+  if(main.length)rows.push(sec(county?`Main lakes in ${county} County`:'Main lakes'),...main.filter(l=>l.id!==selected).map(l=>rowOf(l,false)));
+  let letter='';
+  if(order==='big')rows.push(sec('Biggest first'));
+  for(const l of rest){if(l.id===selected)continue;
+    if(order!=='big'){const c=letterOf(l);if(c!==letter){letter=c;rows.push(sec(main.length&&c===letterOf(rest[0])?'All other lakes, '+c:c));}}
+    rows.push(rowOf(l));}
+  if(!county)rows.push(()=>el('li','empty',`${(INDEX.size-NAMED).toLocaleString()} more small lakes have no name in the state’s list. Tap one on the map to open it.`));
+  $('#count').textContent=`${n.toLocaleString()} ${n===1?'lake':'lakes'}${county?` in ${county} County`:''}`;
+  fillList(ul,rows,{start:Math.max(PAGE,listed),step:PAGE,more:moreRow,onCount:k=>listed=k});
+}
 function renderList(){
-  const ul=$('#list');ul.replaceChildren();
+  const ul=$('#list');ul._seen?.disconnect();ul.replaceChildren();
   $('#panel').classList.toggle('searching',!!query);
   if(query){
     const hits=search(query);
-    $('#count').textContent=hits.length?(hits.length>=40?'Top 40 matches':hits.length+(hits.length===1?' match':' matches')):'No matches';
+    $('#count').textContent=hits.length?hits.length.toLocaleString()+(hits.length===1?' match':' matches'):'No matches';
     if(!hits.length){ul.append(el('li','empty',`No Minnesota lake matches “${query}”. Try part of the name or a county.`));return;}
-    for(const ix of hits)ul.append(lakeRow(lakes.get(ix.id)||ix,selected===ix.id));
+    fillList(ul,hits.map(l=>rowOf(l)),{start:PAGE,step:PAGE,more:moreRow});
     return;
   }
+  if(browsing){renderAll(ul);return;}
   const sortBy=$('#sort').value,stale=isStale;
   const key={thick:l=>-(varies(l)?l.min:l.avg),thin:l=>varies(l)?l.min:l.avg,recent:l=>l.newest,count:l=>-l.n}[sortBy];
   const ls=reported().sort((a,b)=>{
@@ -699,10 +733,12 @@ function renderList(){
   // Nothing in these dates (a quiet day, or early in the season): say what to try instead of an empty list.
   if(!ls.length)ul.append(el('li','empty',offState==='none'?'Ice reports didn’t load, so this list is empty. That doesn’t mean there are none.':range.mode==='now'?'No ice reports in the last 30 days yet. Search for your lake, or tap Report ice to add the first one.'
     :'No ice reports in these dates. Pick a wider range from the dates menu above, or tap Report ice to add one.'));
+  const li=el('li','more'),b=el('button','btn',`Show all ${NAMED.toLocaleString()} lakes`);b.type='button';b.addEventListener('click',()=>{setBrowse(true);$('#allBtn').focus({preventScroll:true});});li.append(b);ul.append(li);
 }
 function focusRow(id){$('#list .row[data-id="'+CSS.escape(id)+'"] .nm')?.focus({preventScroll:true});}
 async function selectLake(id,fly,props){
   if(fcLakeRef&&fcLakeRef.id!==id)$('#fc').hidden=true;
+  if(browsing&&!selected&&!query)browseTop=$('#list').scrollTop;
   selected=id;const l=lakeInfo(id,props);
   editor.setLake(l);
   map.setFilter('sel',['==',['get','id'],id||'']);
@@ -721,12 +757,12 @@ async function selectLake(id,fly,props){
 /* Tapping away from a lake (or All lakes) brings the list back, unless you folded the panel away yourself. */
 function clearSel(){tips.left('lake');selected=null;editor.setLake(null);map.setFilter('sel',['==',['get','id'],'']);renderList();
   if(sheet!=='min'||pinMin)setSheet('open',false);}
-$('#backBtn').addEventListener('click',()=>{const id=selected;clearSel();setSheet('open',false);id&&focusRow(id);if(!$('#list').contains(document.activeElement))$('#backBtn').blur();});
+$('#backBtn').addEventListener('click',()=>{const id=selected;clearSel();setSheet('open',false);if(browsing)$('#list').scrollTop=browseTop;id&&focusRow(id);if(!$('#list').contains(document.activeElement))$('#backBtn').blur();});
 /* Typing on a phone: the keyboard takes half the screen, so the panel grows and its buttons step aside for the matches.
    Leaving the box waits a moment, so a tap on a match lands before the list moves. */
 let typ;$('#q').addEventListener('focus',()=>{clearTimeout(typ);if(!wide())$('#panel').classList.add('typing');});
 $('#q').addEventListener('blur',()=>{typ=setTimeout(()=>$('#panel').classList.remove('typing'),250);});
-let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim();renderList();},120);});
+let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{query=e.target.value.trim();renderList();$('#list').scrollTop=0;},120);});
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){const f=document.querySelector('#list .row');f&&selectLake(f.dataset.id,true);}});
 $('#sort').addEventListener('change',renderList);
 
@@ -1648,22 +1684,39 @@ function openAlert(l){
     setAlertLake(l||(selected?lakes.get(selected):null)||null);
     $('#alertMsg').textContent='';$('#alertNote').textContent=pushNote();
     if($('#authDlg').open)$('#authDlg').close();
-    $('#alertDlg').showModal();if(!alertLake)setTimeout(()=>$('#alertLakeQ').focus(),50);
+    $('#alertDlg').showModal();if(!alertLake)setTimeout(()=>{$('#alertLakeQ').focus();},50);
     tips.show('alerts',tipHost('alerts'));
   });
 }
 $('#alertsBtn').addEventListener('click',()=>openAlert(null));
 $('#acctNewAlert').addEventListener('click',()=>openAlert(null));
-$('#alertLakeQ').addEventListener('input',e=>{
-  const q=e.target.value.trim(),ul=$('#alertLakeHits');alertLake=null;
-  if(q.length<2){alertHits(false);return;}
-  ul.replaceChildren(...search(q).slice(0,8).map((ix,i)=>{const li=el('li',null,label(ix)+(ix.county?' · '+ix.county:''));
-    li.id='alertHit'+i;li.setAttribute('role','option');li.setAttribute('aria-selected','false');li.onclick=()=>setAlertLake(lakeInfo(ix.id));return li;}));
-  $('#alertLakeQ').removeAttribute('aria-activedescendant');alertHits(!!ul.children.length);
-});
+/* The alert's lake box works like a drop-down: open it for every lake, main ones first, or type to narrow it down. */
+let alertFill=null;
+function alertOpen(q=''){
+  const ul=$('#alertLakeHits'),all=allLakes(INDEX.values()),hits=q?search(q):[...all.main,...all.rest];
+  ul._seen?.disconnect();ul.replaceChildren();ul.scrollTop=0;
+  $('#alertLakeQ').removeAttribute('aria-activedescendant');alertHits(true);
+  if(!hits.length){const li=el('li','none',`No Minnesota lake matches “${q}”.`);li.setAttribute('role','option');li.setAttribute('aria-disabled','true');ul.append(li);return;}
+  const head=t=>()=>{const li=el('li','sec none',t);li.setAttribute('role','presentation');return li;};
+  const rows=hits.map((ix,i)=>()=>{const li=el('li'),s=el('small',null,[ix.county,acresTxt(ix.acres)].filter(Boolean).join(' · '));
+    li.append(el('span',null,label(ix)),s);if(q&&isMain(ix))li.append(el('span','flag main','Main lake'));
+    li.id='alertHit'+i;li.setAttribute('role','option');li.setAttribute('aria-selected','false');li.setAttribute('aria-setsize',hits.length);li.setAttribute('aria-posinset',i+1);
+    li.onclick=e=>{e.preventDefault();setAlertLake(lakeInfo(ix.id));};   // the list sits in the box's label, which would click the box again
+    return li;});
+  if(!q){rows.splice(all.main.length,0,head('All other lakes, A to Z'));rows.unshift(head('Main lakes'));}
+  alertFill=fillList(ul,rows,{more:()=>{const li=el('li','none','Loading more lakes…');li.setAttribute('role','presentation');return li;}});
+}
+$('#alertLakeQ').addEventListener('input',e=>{alertLake=null;alertOpen(e.target.value.trim());});
+$('#alertLakeQ').addEventListener('click',e=>{if($('#alertLakeHits').hidden){e.target.select();alertOpen(alertLake?'':e.target.value.trim());}});
+// Tapping a lake keeps the keyboard in the box; tapping anywhere else closes the list.
+$('#alertLakeHits').addEventListener('mousedown',e=>e.preventDefault());
+$('#alertLakeQ').addEventListener('blur',()=>{alertHits(false);if(alertLake)setAlertLake(alertLake);});
 /* Arrow keys move through the matches, Enter picks one, Escape closes the list (not the dialog). */
 $('#alertLakeQ').addEventListener('keydown',e=>{
-  const ul=$('#alertLakeHits'),items=[...ul.children];if(ul.hidden||!items.length)return;
+  const ul=$('#alertLakeHits');
+  if(ul.hidden){if(e.key==='ArrowDown'){e.preventDefault();alertOpen(alertLake?'':e.target.value.trim());}return;}
+  if(e.key==='ArrowDown'&&ul.querySelector('[role=option]:nth-last-child(-n+3)[aria-selected=true]'))alertFill?.more();
+  const items=[...ul.querySelectorAll('[role=option]:not([aria-disabled])')];if(!items.length)return;
   let i=items.findIndex(x=>x.getAttribute('aria-selected')==='true');
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();i=e.key==='ArrowDown'?(i+1)%items.length:(i<=0?items.length:i)-1;
     items.forEach((x,k)=>x.setAttribute('aria-selected',String(k===i)));items[i].scrollIntoView({block:'nearest'});e.target.setAttribute('aria-activedescendant',items[i].id);}

@@ -5,7 +5,7 @@
 
 export const PAGES = {
   map: [
-    ['Find your lake', 'Search by name, or tap a lake on the map. Lakes and dots are colored by the ice people reported. Where reports vary a lot, only the dots are colored.'],
+    ['Find your lake', 'Search by name, tap All lakes for the full list, or tap a lake on the map. Lakes and dots are colored by the ice people reported. Where reports vary a lot, only the dots are colored.'],
     ['Zoom in for details', 'Zoom in to see each report as a pin. Small, faded pins have newer reports close by. Red spots mark ice under 4 inches. A color never means the ice will hold you.'],
   ],
   lake: [
