@@ -1,0 +1,28 @@
+name: Pictures
+on:
+  push:
+    branches: ["claude/all-lakes-pictures"]
+permissions:
+  contents: read
+jobs:
+  pics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [phone, small, laptop]
+    env:
+      SIZE: ${{ matrix.size }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm install --no-save playwright-core@1 axe-core@4
+      - run: (npx vite preview --port 4173 >/dev/null 2>&1 &) ; sleep 3; node all-lakes-test.mjs
+      - if: always()
+        run: for f in shots/*.jpg; do echo "IMG $(basename $f) $(base64 -w0 $f)"; done
