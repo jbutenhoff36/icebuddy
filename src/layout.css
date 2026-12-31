@@ -10,7 +10,19 @@
 .dlg .btns+.btns{margin-top:8px}
 
 /* ---- the lake list ---- */
-#panel.searching .sortrow,#panel.searching .drange{display:none}
+#panel.searching .sortrow,#panel.searching .drange,#panel.browsing .sortrow:not(.browserow),#panel.browsing .drange,#panel:not(.browsing) .browserow{display:none}
+/* All lakes sits at the end of the search box, so the full list costs the panel no height. */
+.search{display:flex;gap:8px}
+.search input{flex:1;min-width:0}
+#allBtn{flex:none;min-height:44px;padding:0 12px;border:1px solid var(--ctl-line);border-radius:10px;background:var(--panel-solid);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
+#allBtn:hover{background:var(--hover)}
+#allBtn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+#list .more{padding:8px 10px;text-align:center}
+.flag.main{color:var(--accent);border-color:currentColor}
+.hits .none{color:var(--ink-2);cursor:default}
+.hits li{flex-wrap:wrap;gap:0 8px}
+.hits small{font-size:12px;color:var(--ink-2)}
+.hits .flag{margin-left:auto}
 .flag{text-transform:none;letter-spacing:0;padding:2px 8px}
 .flag.vary{color:var(--caution-ink);background:var(--caution-bg);border-color:transparent}
 .flags:empty{display:none}
